@@ -1,0 +1,2615 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jira Tracker v3.3</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #f5f5f5;
+    --surface-raised: #fafafa;
+    --border: #e0e0e0;
+    --text-primary: #1a1a1a;
+    --text-secondary: #555555;
+    --text-tertiary: #888888;
+    --text-quaternary: #aaaaaa;
+    --accent: #0066cc;
+    --danger: #cc0000;
+    --positive: #00aa44;
+    --warning: #cc8800;
+    --status-neutral: #596579;
+    --status-amber: #946200;
+    --status-orange: #ad4b00;
+    --status-purple: #7540b0;
+    --status-teal: #00796b;
+    --status-green: #18763c;
+    --radius: 8px;
+    --radius-sm: 6px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "SF Mono", Monaco, "Cascadia Code", "Courier New", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a1a;
+      --surface: #2a2a2a;
+      --surface-raised: #252525;
+      --border: #3a3a3a;
+      --text-primary: #e8e8e8;
+      --text-secondary: #aaaaaa;
+      --text-tertiary: #888888;
+      --text-quaternary: #666666;
+      --accent: #4d9fff;
+      --danger: #ff5555;
+      --positive: #44cc77;
+      --warning: #ddaa33;
+      --status-neutral: #a9b4c5;
+      --status-amber: #f2c14e;
+      --status-orange: #ffab70;
+      --status-purple: #c6a0f6;
+      --status-teal: #64d8cb;
+      --status-green: #74d99b;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text-primary);
+    line-height: 1.5;
+    padding: 20px;
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .header .subtitle {
+    font-size: 13px;
+    color: var(--text-tertiary);
+    margin-top: 2px;
+  }
+  .header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-left: auto;
+  }
+  .header-stats {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .stat { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  .toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+  .toolbar-label {
+    flex: 0 0 100%;
+    color: var(--text-tertiary);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .toolbar-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .search {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    min-width: 220px;
+    font-size: 14px;
+  }
+  .search:focus { outline: 2px solid var(--text-primary); outline-offset: -1px; }
+  .select {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .select:focus { outline: 2px solid var(--text-primary); outline-offset: -1px; }
+  .multi-filter { position: relative; }
+  .multi-filter summary { list-style: none; user-select: none; }
+  .multi-filter summary::after { content: " v"; }
+  .multi-options {
+    position: absolute; top: 100%; left: 0; z-index: 30;
+    min-width: 230px; max-height: 320px; overflow-y: auto;
+    padding: 8px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: var(--bg);
+    box-shadow: 0 4px 12px #0002;
+  }
+  .multi-options label { display: flex; gap: 8px; align-items: center; padding: 5px; white-space: nowrap; cursor: pointer; }
+  .multi-options label:hover { background: var(--surface); }
+  .multi-options label.prefix-highlight-blue { background: #dbeafe; color: #174ea6; }
+  .multi-options label.prefix-highlight-orange { background: #ffedd5; color: #9a3412; }
+  @media (prefers-color-scheme: dark) {
+    .multi-options label.prefix-highlight-blue { background: #1e3a5f; color: #bfdbfe; }
+    .multi-options label.prefix-highlight-orange { background: #5a3215; color: #fed7aa; }
+  }
+  .date-range {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .date-range label { display: flex; align-items: center; gap: 6px; }
+  .edd-month-group { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .edd-month-group label { flex-wrap: nowrap; white-space: nowrap; }
+  .date-range .date-input { padding: 8px 10px; font-size: 14px; }
+  .filter-error { color: var(--danger); font-size: 13px; }
+  .filter-summary { margin-bottom: 12px; font-size: 13px; color: var(--text-secondary); }
+  .save-status { margin-bottom: 12px; font-size: 13px; color: var(--text-secondary); }
+  .save-status[data-state="error"] { color: var(--danger); }
+  .save-status[data-state="saved"] { color: var(--positive); }
+  .btn {
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    cursor: pointer;
+    font-size: 14px;
+    transition: background 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-raised); }
+  .btn-primary {
+    background: var(--text-primary);
+    color: var(--bg);
+    border-color: var(--text-primary);
+  }
+  .btn-primary:hover { opacity: 0.85; background: var(--text-primary); }
+  .btn-danger {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+  .btn-danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+  #resetFiltersBtn {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--bg);
+  }
+  #resetFiltersBtn:hover { background: var(--danger); opacity: 0.85; }
+  #enableHtmlSaveBtn {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--bg);
+  }
+  #enableHtmlSaveBtn[data-enabled="true"] {
+    background: var(--status-green);
+    border-color: var(--status-green);
+  }
+  #enableHtmlSaveBtn:hover { opacity: 0.85; }
+
+  .table-wrap {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th {
+    text-align: left;
+    padding: 10px 12px;
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-size: 12px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--surface); }
+
+  .ticket-id {
+    font-family: var(--mono);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .ticket-id a {
+    color: var(--text-primary);
+    text-decoration: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .ticket-id a:hover { border-bottom-color: var(--text-primary); }
+
+  .desc { color: var(--text-secondary); max-width: 340px; }
+  .remarks { color: var(--text-tertiary); font-size: 13px; max-width: 280px; }
+  .date {
+    font-size: 12px;
+    color: var(--text-quaternary);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .prefix-header td {
+    background: var(--surface) !important;
+    padding: 10px 12px;
+  }
+  .prefix-header:hover td { background: var(--surface-raised) !important; }
+  .prefix-toggle {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .prefix-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .jira-id-list {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+    white-space: normal;
+    user-select: text;
+    cursor: text;
+  }
+  .prefix-id-list { display: block; margin-top: 6px; }
+  .filtered-id-summary { margin-bottom: 12px; }
+  .filtered-id-summary summary { cursor: pointer; font-weight: 600; }
+  .filtered-id-summary .jira-id-list { margin-top: 6px; }
+  .prefix-count {
+    color: var(--text-tertiary);
+    font-weight: 400;
+    margin-left: 8px;
+    font-size: 12px;
+  }
+  .collapse-icon {
+    float: right;
+    color: var(--text-tertiary);
+    font-size: 12px;
+  }
+
+  .status-select {
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    max-width: 140px;
+  }
+  .remarks-input {
+    width: 100%;
+    padding: 4px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-size: 13px;
+    resize: vertical;
+    min-height: 28px;
+    font-family: inherit;
+  }
+  .remarks-input:hover { border-color: var(--border); }
+  .remarks-input[data-field="remarks"] { min-width: 200px; }
+  .remarks-input:focus {
+    outline: none;
+    border-color: var(--text-primary);
+    background: var(--surface);
+  }
+  .date-input {
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    font-size: 12px;
+  }
+
+  .date-input.review-recent { color: var(--status-green); border-color: var(--status-green); background: color-mix(in srgb, var(--status-green) 12%, var(--surface)); }
+  .date-input.review-aging { color: var(--status-amber); border-color: var(--status-amber); background: color-mix(in srgb, #e6b800 18%, var(--surface)); }
+  .date-input.review-old { color: var(--danger); border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+
+  .empty {
+    padding: 40px;
+    text-align: center;
+    color: var(--text-tertiary);
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    padding: 12px 20px;
+    background: var(--text-primary);
+    color: var(--bg);
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all 0.25s ease;
+    pointer-events: none;
+    z-index: 1000;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Modal */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.4);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    width: 90%;
+    max-width: 480px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal h2 {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 16px;
+  }
+  .form-group {
+    margin-bottom: 12px;
+  }
+  .form-group label {
+    display: block;
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+    font-weight: 500;
+  }
+  .form-group input,
+  .form-group select,
+  .form-group textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    font-size: 14px;
+  }
+  .form-group input:focus,
+  .form-group select:focus,
+  .form-group textarea:focus {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -1px;
+  }
+  .form-row {
+    display: flex;
+    gap: 12px;
+  }
+  .form-row .form-group { flex: 1; }
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 16px;
+  }
+
+  .hidden { display: none !important; }
+
+  .delete-btn {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-tertiary);
+    font-size: 12px;
+    cursor: pointer;
+    opacity: 1;
+    transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+    margin-left: 8px;
+  }
+  .delete-btn:hover {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  .import-area {
+    width: 100%;
+    min-height: 200px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    font-family: var(--mono);
+    font-size: 12px;
+    resize: vertical;
+  }
+
+  .footer {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-quaternary);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>Jira Tracker</h1>
+    <div class="subtitle">Last updated: <span id="lastUpdated">–</span> | <span id="totalCount">0</span> tickets</div>
+  </div>
+  <div class="header-actions">
+    <div class="header-stats" id="headerStats"></div>
+    <button class="btn" id="reapplyFiltersBtn">Re-apply filters</button>
+    <button class="btn" id="resetFiltersBtn">Reset filters</button>
+    <button class="btn" id="hideDoneBtn" title="Hides Completed, KIV and Cancelled tickets" aria-pressed="false">Hide done</button>
+  </div>
+</div>
+
+<div class="toolbar">
+  <div class="toolbar-group" role="group" aria-label="Filters">
+  <span class="toolbar-label">Filters</span>
+  <input type="text" class="search" id="search" placeholder="Search ticket, description, remarks…">
+  <details class="multi-filter" id="statusFilter"><summary class="select">All statuses</summary><div class="multi-options" role="group" aria-label="Status filter"></div></details>
+  <details class="multi-filter" id="prefixFilter"><summary class="select">All Jira Projects</summary><div class="multi-options" role="group" aria-label="Jira Project filter"></div></details>
+  <details class="multi-filter" id="typeFilter"><summary class="select">All types</summary><div class="multi-options" role="group" aria-label="Type filter"></div></details>
+  <details class="multi-filter" id="priorityFilter"><summary class="select">All priorities</summary><div class="multi-options" role="group" aria-label="Priority filter"></div></details>
+  <span class="toolbar-hint">Select multiple values; no selections means all.</span>
+  <select class="select" id="foDashboardFilter" aria-label="FO Dashboard filter">
+    <option value="">FO Dashboard: All</option>
+    <option value="yes">FO Dashboard: Yes</option>
+    <option value="no">FO Dashboard: No</option>
+  </select>
+  <div class="edd-month-group" role="group" aria-label="EDD month filter">
+    <label class="date-range" for="eddMonthFilter">EDD month
+      <input type="month" class="date-input" id="eddMonthFilter">
+    </label>
+    <button class="btn" id="clearEddMonth">Clear EDD month</button>
+    <button class="btn" id="withoutEddBtn" aria-pressed="false" title="Show only tickets with no EDD">Without EDD</button>
+  </div>
+  <select class="select" id="reviewColorFilter" aria-label="Last review color filter">
+    <option value="">Last review: All</option>
+    <option value="green">Green (0–5 days)</option>
+    <option value="yellow">Yellow (6–14 days)</option>
+    <option value="red">Red (15+ days)</option>
+  </select>
+  <div class="date-range" role="group" aria-label="Last update range" aria-describedby="lastUpdateHelp">
+    <span>Last update</span>
+    <label for="lastUpdateFrom">From <input type="date" class="date-input" id="lastUpdateFrom" aria-describedby="lastUpdateHelp lastUpdateError"></label>
+    <label for="lastUpdateTo">To <input type="date" class="date-input" id="lastUpdateTo" aria-describedby="lastUpdateHelp lastUpdateError"></label>
+    <button class="btn" id="clearLastUpdate">Clear dates</button>
+    <span id="lastUpdateHelp">Uses the ticket's Last review date (inclusive).</span>
+    <span class="filter-error hidden" id="lastUpdateError" role="alert">From date must be on or before To date.</span>
+  </div>
+  </div>
+  <div class="toolbar-group" role="group" aria-label="View">
+  <span class="toolbar-label">View</span>
+  <button class="btn" id="expandAll">Expand all</button>
+  <button class="btn" id="collapseAll">Collapse all</button>
+  </div>
+  <div class="toolbar-group" role="group" aria-label="Ticket data">
+  <span class="toolbar-label">Ticket data</span>
+  <button class="btn btn-primary" id="addTicketBtn">+ Add ticket</button>
+  <button class="btn" id="copyFilteredIdsBtn">Copy filtered IDs</button>
+  <button class="btn" id="exportBtn">Export markdown</button>
+  <button class="btn" id="exportFilteredBtn">Export filtered markdown</button>
+  <button class="btn" id="exportJsonBtn">Backup JSON</button>
+  <button class="btn" id="importBtn">Import</button>
+  </div>
+  <div class="toolbar-group" id="htmlSaveControls" role="group" aria-label="File and save">
+  <span class="toolbar-label">File &amp; save</span>
+  <button class="btn" id="enableHtmlSaveBtn">Enable HTML autosave</button>
+  <button class="btn hidden" id="chooseHtmlFileBtn">Choose HTML file</button>
+  <button class="btn" id="copyFolderPathBtn" title="Copy the folder of the HTML file open in this tab. The browser does not expose the selected autosave file's full path.">Copy folder path</button>
+  <button class="btn" id="toggleFolderPathBtn" aria-controls="folderPathPanel" aria-expanded="false">Show HTML folder</button>
+  </div>
+  <div class="toolbar-group" role="group" aria-label="GitHub sync">
+  <span class="toolbar-label">GitHub sync</span>
+  <input class="search" id="githubToken" type="password" autocomplete="off" placeholder="Fine-grained GitHub token" aria-label="GitHub token">
+  <button class="btn" id="connectGithub">Connect &amp; load</button>
+  <button class="btn" id="syncGithub" disabled>Sync to GitHub</button>
+  <button class="btn" id="disconnectGithub">Disconnect</button>
+  <button class="btn hidden" id="exportConflictBackup">Download local recovery</button>
+  <span class="toolbar-hint">Fine-grained token: private ww-jira-data, Contents read/write. Token stays in this tab.</span>
+  </div>
+  <div class="toolbar-group" role="group" aria-label="Jira links">
+  <label for="jiraBase">Jira browse URL</label>
+  <input class="search" id="jiraBase" type="url" placeholder="https://your-jira.example/browse/">
+  <button class="btn" id="saveJiraBase">Save URL</button>
+  </div>
+</div>
+<div class="save-status" id="githubStatus" role="status" aria-live="polite">Not connected. Changes are unsynced. Create a fine-grained token for the private data repository with Contents read/write; the token stays in this tab only.</div>
+<div class="filter-summary hidden" id="folderPathPanel">
+  <label for="folderPathValue">Open HTML folder:</label>
+  <input class="search" id="folderPathValue" type="text" readonly="" style="width:100%;margin-top:4px;" aria-describedby="folderPathMessage">
+  <span id="folderPathMessage" role="status" aria-live="polite"></span>
+</div>
+
+<div class="save-status" id="htmlSaveStatus" role="status" aria-live="polite">
+  Select this HTML file once in Edge/Chrome. This browser remembers it and reconnects automatically while write permission remains granted.
+</div>
+
+<div class="filter-summary" role="status" aria-live="polite">
+  Filtered count: <strong id="filteredCount">0</strong> of <span id="filteredTotalCount">0</span> tickets
+</div>
+<details class="filtered-id-summary">
+  <summary>Filtered Jira IDs</summary>
+  <div class="jira-id-list" id="filteredJiraIds">No matching tickets.</div>
+</details>
+
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Ticket</th>
+        <th>Description</th>
+        <th>Priority</th>
+        <th>Type</th>
+        <th>Status</th>
+        <th>FO<br>dashboard</th>
+        <th>Last review</th>
+        <th>EDD</th>
+        <th>Remarks</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div class="empty hidden" id="emptyState">No tickets match your filters.</div>
+</div>
+
+<div class="footer">
+  <span>HTML autosave writes ticket edits, imports and deletions into this file. View settings stay in this browser. The selected file is remembered; reconnect may require a permission click. Wait for "Saved to HTML" before closing.</span>
+  <span>Jira links use the browse URL saved in this browser.</span>
+</div>
+
+<!-- Add Ticket Modal -->
+<div class="modal-overlay" id="addModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+    <h2 id="addModalTitle">Add new ticket</h2>
+    <div class="form-group">
+      <label for="newTicketId">Ticket ID *</label>
+      <input type="text" id="newTicketId" placeholder="e.g. FOEH-123" required="">
+    </div>
+    <div class="form-group">
+      <label for="newDesc">Description</label>
+      <textarea id="newDesc" rows="2" placeholder="Brief description…"></textarea>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label for="newPriority">Priority</label>
+        <select id="newPriority"></select>
+      </div>
+      <div class="form-group">
+        <label for="newType">Type</label>
+        <select id="newType"></select>
+      </div>
+      <div class="form-group">
+        <label for="newStatus">Status</label>
+        <select id="newStatus"></select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="newFoDashboard"><input type="checkbox" id="newFoDashboard" style="width:auto;"> FO Dashboard</label>
+    </div>
+    <div class="form-group">
+      <label for="newDate">Last review</label>
+      <input type="date" id="newDate">
+    </div>
+    <div class="form-group">
+      <label for="newEdd">EDD (optional)</label>
+      <input type="date" id="newEdd">
+    </div>
+    <div class="form-group">
+      <label for="newRemarks">Remarks</label>
+      <textarea id="newRemarks" rows="2" placeholder="Owner, notes…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="cancelAdd">Cancel</button>
+      <button class="btn btn-primary" id="confirmAdd">Add ticket</button>
+    </div>
+  </div>
+</div>
+
+<!-- Import Modal -->
+<div class="modal-overlay" id="importModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="importModalTitle" style="max-width:600px;">
+    <h2 id="importModalTitle">Import tickets</h2>
+    <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">
+      Paste markdown table rows, CSV, or JSON backup. Format: <code>Ticket | Description | Priority | Type | Status | Last Review | Remarks | FO Dashboard | EDD</code> (FO Dashboard: Y/N; EDD: YYYY-MM-DD or blank). Older formats are also supported.
+    </p>
+    <textarea class="import-area" id="importText" aria-label="Tickets to import" placeholder="Paste here…"></textarea>
+    <div class="modal-actions">
+      <button class="btn" id="cancelImport">Cancel</button>
+      <button class="btn btn-primary" id="confirmImport">Import</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="application/json" id="trackerState">{"version":1,"savedAt":"1970-01-01T00:00:00.000Z","tickets":[]}</script>
+<script id="trackerScript">
+(function() {
+  'use strict';
+
+  let baseUrl = '';
+  const STORAGE_KEY = 'jiraTrackerData_v3_2';
+  const RECOVERY_KEY = STORAGE_KEY + '_recovery_' + location.pathname;
+  const VIEW_KEY = STORAGE_KEY + '_view_v1_' + location.pathname;
+  const HTML_TEMPLATE = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  let expectedEmbeddedState = document.getElementById('trackerState').textContent;
+  let stateSavedAt = '';
+  let fileBaseSavedAt = '';
+  let lastFocusedBeforeModal = null;
+  let fileHandle = null;
+  let rememberedFileHandle = null;
+  let rememberingFileError = '';
+  let fileConnecting = false;
+  let fileRestoring = false;
+  let automaticSaveBlocked = false;
+  let lastFileContents = '';
+  let fileDirty = false;
+  let fileWriting = false;
+  let fileSaveTimer = null;
+  let viewSaveTimer = null;
+  let fileSaveError = '';
+  let fileNeedsReload = false;
+  let browserBackupError = '';
+  let browserBackupCurrent = false;
+  const SYNC_KEY = STORAGE_KEY + '_github_sync_v1_' + location.pathname;
+  const JIRA_URL_KEY = STORAGE_KEY + '_jira_url_v1_' + location.pathname;
+  const GITHUB_URL = 'https://api.github.com/repos/iswilliamwong/ww-jira-data/contents/tickets.json';
+  let githubToken = '';
+  let githubSha = '';
+  let syncedTickets = null;
+  let githubBusy = false;
+  let syncError = '';
+  let localDataExists = false;
+  const loadMessages = [];
+
+  const TYPE_OPTIONS = ['e-form', 'FMS', 'Java', 'Others'];
+  const PRIORITY_OPTIONS = ['P1', 'P2', 'P2 Inno', 'P3', 'P4', 'P97', 'P99'];
+
+  const STATUS_OPTIONS = [
+    'Not Start', 'To Clarify Requirement', 'Pending resources', 'Dev', 'UAT', 'UAT with follow up',
+    'On Hold', 'Blocked', 'Pending Migration', 'Completed', 'KIV',
+    'Cancelled', 'Suggest KIV/Cancel'
+  ];
+
+  const STATUS_COLORS = {
+    'Dev': 'var(--accent)',
+    'Not Start': 'var(--status-neutral)',
+    'To Clarify Requirement': 'var(--status-amber)',
+    'Pending resources': 'var(--status-orange)',
+    'UAT': 'var(--status-purple)',
+    'UAT with follow up': 'var(--status-orange)',
+    'Pending Migration': 'var(--status-teal)',
+    'Completed': 'var(--status-green)',
+    'Blocked': 'var(--danger)',
+    'On Hold': 'var(--status-amber)',
+    'Suggest KIV/Cancel': 'var(--status-orange)',
+    'KIV': 'var(--status-neutral)',
+    'Cancelled': 'var(--status-neutral)'
+  };
+
+  const PRIORITY_COLORS = {
+    'P1': 'var(--danger)',
+    'P2': 'var(--warning)',
+    'P2 Inno': 'var(--warning)',
+    'P3': 'var(--accent)',
+    'P4': 'var(--positive)',
+    'P97': 'var(--text-tertiary)',
+    'P99': 'var(--text-quaternary)'
+  };
+
+
+  let tickets = [];
+  let collapsed = {};
+  let searchTerm = '';
+  let statusFilter = [];
+  let prefixFilter = [];
+  let typeFilter = [];
+  let priorityFilter = [];
+  let foDashboardFilter = '';
+  let eddMonthFilter = '';
+  let withoutEdd = false;
+  let reviewColorFilter = '';
+  let filterResults = null;
+  let lastUpdateFrom = '';
+  let lastUpdateTo = '';
+  let hideDone = false;
+
+  const DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
+
+  function normalizeStatus(status) {
+    const value = status || '';
+    const aliases = {
+      '': 'Not Start', 'Not started': 'Not Start', 'Open': 'Not Start',
+      'UAT Completed': 'Pending Migration', 'PROD': 'Completed',
+      'Closed': 'Completed', 'Pending User': 'To Clarify Requirement',
+      'Requirement not clear': 'To Clarify Requirement',
+      'Requirement no clear': 'To Clarify Requirement'
+    };
+    const normalized = Object.prototype.hasOwnProperty.call(aliases, value) ? aliases[value] : value;
+    if (STATUS_OPTIONS.indexOf(normalized) === -1) {
+      throw new Error('Unsupported status: ' + value);
+    }
+    return normalized;
+  }
+
+  function normalizeFoDashboard(value) {
+    if (value === undefined || value === null || value === '') return false;
+    if (typeof value === 'boolean') return value;
+    if (value === 1 || value === 0) return value === 1;
+    if (typeof value === 'string') {
+      const flag = value.trim().toLowerCase();
+      if (['y', 'yes', 'true', '1'].indexOf(flag) >= 0) return true;
+      if (['n', 'no', 'false', '0', ''].indexOf(flag) >= 0) return false;
+    }
+
+    throw new Error('Invalid FO Dashboard flag: use Y/N or true/false');
+  }
+
+  function normalizeFilter(value) {
+    return [...new Set((Array.isArray(value) ? value : typeof value === 'string' && value ? [value] : [])
+      .filter(item => typeof item === 'string' && item))];
+  }
+
+  function normalizeTickets(data) {
+    return data.map(t => {
+      if (!t || typeof t.prefix !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(t.prefix) ||
+          typeof t.num !== 'string' || !/^\d+$/.test(t.num)) {
+        throw new Error('Invalid ticket ID in saved data');
+      }
+      let priority = t.priority || '';
+      if (!priority && t.remarks) {
+        const match = t.remarks.match(/\b(P\d+)\b/);
+        if (match && PRIORITY_OPTIONS.indexOf(match[1]) >= 0) {
+          priority = match[1];
+        }
+      }
+      let type = typeof t.type === 'string' ? t.type : '';
+      const prefix = t.prefix.toUpperCase();
+      if (type.toLowerCase() === 'e-form') {
+        type = 'e-form';
+      } else if (prefix === 'OBF' && !type) {
+        type = 'e-form';
+      }
+      if (type && !TYPE_OPTIONS.includes(type)) throw new Error('Unsupported type for ' + ticketId(t) + ': ' + type);
+      if (priority && !PRIORITY_OPTIONS.includes(priority)) throw new Error('Unsupported priority for ' + ticketId(t) + ': ' + priority);
+      const lastReview = t.lastReview || '';
+      if (lastReview && reviewAge(lastReview) === null) {
+        throw new Error('Invalid Last review date for ' + ticketId(t));
+      }
+      return {
+        ...t,
+        prefix,
+        status: normalizeStatus(t.status),
+        foDashboard: normalizeFoDashboard(t.foDashboard),
+        edd: normalizeEdd(t.edd),
+        lastReview,
+        desc: typeof t.desc === 'string' ? t.desc : '',
+        remarks: typeof t.remarks === 'string' ? t.remarks : '',
+        type: type,
+        priority: priority
+      };
+    });
+  }
+
+  function readSnapshot(text) {
+    const state = JSON.parse(text);
+    if (!state || state.version !== 1 || !Array.isArray(state.tickets) ||
+        !state.tickets.every(t => t && typeof t.prefix === 'string' && typeof t.num === 'string' &&
+          ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'edd'].every(field => t[field] === undefined || typeof t[field] === 'string') &&
+          (t.foDashboard === undefined || typeof t.foDashboard === 'boolean')) ||
+        (state.collapsed !== undefined && (!state.collapsed || typeof state.collapsed !== 'object' || Array.isArray(state.collapsed))) ||
+        typeof state.savedAt !== 'string' || !Number.isFinite(Date.parse(state.savedAt))) {
+      throw new Error('Invalid saved tracker state');
+    }
+    return state;
+  }
+
+  function loadData() {
+    let embedded = null;
+    let recovery = null;
+    if (expectedEmbeddedState.trim()) {
+      try {
+        embedded = readSnapshot(expectedEmbeddedState);
+        fileBaseSavedAt = embedded.savedAt;
+      } catch (error) {
+        console.error('Cannot read embedded tracker data:', error);
+        automaticSaveBlocked = true;
+        loadMessages.push('Embedded HTML data could not be read: ' + error.message);
+      }
+    }
+    try {
+      const raw = localStorage.getItem(RECOVERY_KEY);
+      if (raw) recovery = readSnapshot(raw);
+    } catch (error) {
+      console.error('Cannot read browser recovery data:', error);
+      automaticSaveBlocked = true;
+      loadMessages.push('Browser recovery data could not be read: ' + error.message);
+    }
+    let useRecovery = !!(recovery && (!embedded || Date.parse(recovery.savedAt) > Date.parse(embedded.savedAt)));
+    if (useRecovery && embedded && recovery.baseSavedAt !== embedded.savedAt) {
+      useRecovery = confirm('This HTML file and its browser backup have both changed.\n\nOK: restore the browser backup (it will replace file data when HTML autosave is enabled).\nCancel: keep the data in this HTML file.');
+      loadMessages.push(useRecovery ? 'You chose to restore the browser backup.' : 'You chose to keep the HTML file data instead of the conflicting browser backup.');
+    }
+    let state = useRecovery ? recovery : embedded;
+    if (state) {
+      try {
+        tickets = normalizeTickets(state.tickets);
+      } catch (error) {
+        console.error('Cannot normalize saved tracker data:', error);
+        if (!useRecovery && recovery) {
+          try {
+            tickets = normalizeTickets(recovery.tickets);
+            state = recovery;
+            useRecovery = true;
+            loadMessages.push('The HTML copy contains invalid ticket data. Loaded the browser recovery copy instead.');
+          } catch (recoveryError) {
+            console.error('Cannot normalize browser recovery data:', recoveryError);
+            state = null;
+          }
+        } else if (useRecovery && embedded) {
+          try {
+            tickets = normalizeTickets(embedded.tickets);
+            state = embedded;
+            useRecovery = false;
+            loadMessages.push('The browser recovery copy contains invalid ticket data. Loaded the HTML copy instead.');
+          } catch (embeddedError) {
+            console.error('Cannot normalize embedded tracker data:', embeddedError);
+            state = null;
+          }
+        } else {
+          state = null;
+        }
+        if (!state) {
+          tickets = [];
+          automaticSaveBlocked = true;
+          loadMessages.push('Saved ticket data is invalid. No fallback ticket list was loaded, and HTML autosave is blocked to protect the original file. Export or repair the file before editing.');
+        }
+      }
+      if (state) {
+        automaticSaveBlocked = false;
+        stateSavedAt = state.savedAt;
+        localDataExists = useRecovery || tickets.length > 0;
+        if (useRecovery) {
+          fileDirty = true;
+          loadMessages.push(location.protocol === 'file:' ?
+            'Recovered newer browser changes. Enable HTML autosave to write them into the file.' :
+            'Recovered browser changes. Connect to GitHub to compare and sync them.');
+        }
+        return;
+      }
+    }
+    tickets = [];
+    automaticSaveBlocked = true;
+    loadMessages.push('No valid ticket data or browser recovery copy was found. HTML autosave is blocked to protect this file.');
+  }
+
+  function loadViewState() {
+    try {
+      const raw = localStorage.getItem(VIEW_KEY);
+      if (raw) {
+        const view = JSON.parse(raw);
+        if (!view || typeof view !== 'object' || Array.isArray(view)) throw new Error('Invalid saved view settings');
+        const filters = view.filters || {};
+        searchTerm = typeof filters.searchTerm === 'string' ? filters.searchTerm : '';
+        statusFilter = normalizeFilter(filters.statusFilter).filter(value => STATUS_OPTIONS.includes(value));
+        prefixFilter = normalizeFilter(filters.prefixFilter);
+        typeFilter = normalizeFilter(filters.typeFilter);
+        priorityFilter = normalizeFilter(filters.priorityFilter);
+        foDashboardFilter = ['yes', 'no'].includes(filters.foDashboardFilter) ? filters.foDashboardFilter : '';
+        eddMonthFilter = typeof filters.eddMonthFilter === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(filters.eddMonthFilter) ? filters.eddMonthFilter : '';
+        withoutEdd = filters.withoutEdd === true;
+        if (withoutEdd) eddMonthFilter = '';
+        reviewColorFilter = ['green', 'yellow', 'red'].includes(filters.reviewColorFilter) ? filters.reviewColorFilter : '';
+        lastUpdateFrom = typeof filters.lastUpdateFrom === 'string' ? filters.lastUpdateFrom : '';
+        lastUpdateTo = typeof filters.lastUpdateTo === 'string' ? filters.lastUpdateTo : '';
+        hideDone = filters.hideDone === true;
+        if (view.collapsed && typeof view.collapsed === 'object' && !Array.isArray(view.collapsed)) {
+          collapsed = view.collapsed;
+        }
+      } else {
+        getPrefixes().forEach(prefix => { collapsed[prefix] = true; });
+      }
+    } catch (error) {
+      console.error('Cannot read saved view settings:', error);
+      getPrefixes().forEach(prefix => { collapsed[prefix] = true; });
+      loadMessages.push('Saved view settings could not be read; using the default collapsed view.');
+    }
+  }
+
+  function snapshot() {
+    return {
+      version: 1,
+      savedAt: stateSavedAt,
+      tickets: tickets
+    };
+  }
+
+  function saveViewState() {
+    clearTimeout(viewSaveTimer);
+    viewSaveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(VIEW_KEY, JSON.stringify({
+          collapsed,
+          filters: { searchTerm, statusFilter, prefixFilter, typeFilter, priorityFilter, foDashboardFilter, eddMonthFilter, withoutEdd, reviewColorFilter, lastUpdateFrom, lastUpdateTo, hideDone }
+        }));
+      } catch (error) {
+        console.error('Cannot save view settings:', error);
+        setSaveStatus('View settings were not saved in this browser: ' + error.message + '. Ticket data is unaffected.', 'error');
+      }
+    }, 250);
+  }
+
+  function setSaveStatus(message, state) {
+    const status = document.getElementById('htmlSaveStatus');
+    status.textContent = message;
+    status.dataset.state = rememberingFileError ? 'error' : state || '';
+  }
+
+  function backupStatus() {
+    const backup = browserBackupError ? 'Browser backup failed: ' + browserBackupError :
+      browserBackupCurrent ? 'Browser backup is current.' : 'Browser backup has not been updated in this session.';
+    return backup + (rememberingFileError ? ' File selection could not be remembered: ' + rememberingFileError + ' Select the file again after reopening.' : '');
+  }
+
+  async function storedFileHandle(operation, handle) {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('jiraTrackerFileAccess_v1', 1);
+      let blocked = false;
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('handles');
+      };
+      request.onsuccess = () => {
+        if (blocked) {
+          request.result.close();
+        } else {
+          request.result.onversionchange = () => request.result.close();
+          resolve(request.result);
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error('File-access storage is blocked by another tab. Close other tracker tabs and retry.'));
+      };
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = database.transaction('handles', operation === 'get' ? 'readonly' : 'readwrite');
+        const store = transaction.objectStore('handles');
+        const request = operation === 'get' ? store.get(location.pathname) : store.put(handle, location.pathname);
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onerror = () => reject(transaction.error || request.error);
+        transaction.onabort = () => reject(transaction.error || new Error('Saving the remembered file was interrupted.'));
+      });
+    } finally {
+      database.close();
+    }
+  }
+
+  function updateHtmlSaveButtons() {
+    const button = document.getElementById('enableHtmlSaveBtn');
+    button.dataset.enabled = String(!!fileHandle && !fileNeedsReload);
+    button.disabled = !!fileHandle || fileNeedsReload || fileConnecting || fileRestoring;
+    button.textContent = fileNeedsReload ? 'Reload required for HTML autosave' :
+      fileConnecting || fileRestoring ? 'Connecting HTML autosave...' :
+      fileHandle ? 'HTML autosave enabled' :
+      rememberedFileHandle ? 'Reconnect HTML autosave' : 'Enable HTML autosave';
+    const chooseButton = document.getElementById('chooseHtmlFileBtn');
+    chooseButton.classList.toggle('hidden', !rememberedFileHandle || !!fileHandle);
+    chooseButton.disabled = fileNeedsReload || fileConnecting || fileRestoring;
+  }
+
+  async function restoreRememberedFile() {
+    const status = document.getElementById('htmlSaveStatus');
+    const initialMessage = status.textContent;
+    const initialState = status.dataset.state;
+    fileRestoring = true;
+    updateHtmlSaveButtons();
+    try {
+      rememberedFileHandle = await storedFileHandle('get');
+      if (!rememberedFileHandle) {
+        setSaveStatus(initialMessage, initialState);
+      } else if (automaticSaveBlocked) {
+        setSaveStatus(initialMessage + ' Automatic reconnection is paused. Check your data, then click Reconnect HTML autosave.', 'error');
+      } else {
+        await enableHtmlSave({ automatic: true });
+      }
+    } catch (error) {
+      console.error('Cannot restore the remembered HTML file:', error);
+      rememberingFileError = error.message;
+      setSaveStatus(initialMessage + ' Cannot restore the remembered file: ' + error.message + ' Select the HTML file to reconnect.', 'error');
+    } finally {
+      fileRestoring = false;
+      updateHtmlSaveButtons();
+    }
+  }
+
+  function writeBrowserBackup() {
+    try {
+      localStorage.setItem(RECOVERY_KEY, JSON.stringify({ ...snapshot(), baseSavedAt: fileBaseSavedAt }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
+      browserBackupError = '';
+      browserBackupCurrent = true;
+    } catch (error) {
+      console.error('Browser backup failed:', error);
+      browserBackupError = error.message;
+      browserBackupCurrent = false;
+    }
+  }
+
+  function persistState() {
+    stateSavedAt = new Date(Math.max(Date.now(), (Date.parse(stateSavedAt) || 0) + 1)).toISOString();
+    localDataExists = true;
+    writeBrowserBackup();
+    fileDirty = true;
+    updateGithubStatus();
+    if (fileHandle) {
+      setSaveStatus('HTML changes pending. ' + backupStatus(), browserBackupError ? 'error' : '');
+      clearTimeout(fileSaveTimer);
+      fileSaveTimer = setTimeout(flushHtmlSave, 400);
+    } else if (location.protocol !== 'file:') {
+      setSaveStatus('Changes are backed up in this browser. Use Sync to GitHub to save across devices. ' + backupStatus(), browserBackupError ? 'error' : '');
+    } else {
+      setSaveStatus((fileSaveError || 'Changes are NOT written to HTML. Enable HTML autosave.') + ' ' + backupStatus(),
+        fileSaveError || browserBackupError ? 'error' : '');
+    }
+  }
+
+  function saveData() {
+    persistState();
+    updateLastUpdated();
+  }
+
+  function updateGithubStatus() {
+    const dirty = syncedTickets === null || JSON.stringify(tickets) !== syncedTickets;
+    const status = document.getElementById('githubStatus');
+    status.textContent = syncError || (githubBusy ? 'Contacting GitHub...' :
+      (githubToken && githubSha ? 'Connected. ' : 'Not connected. ') +
+      (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.'));
+    status.dataset.state = syncError ? 'error' : dirty ? '' : 'saved';
+    document.getElementById('connectGithub').disabled = githubBusy;
+    document.getElementById('syncGithub').disabled = githubBusy || !githubToken || !githubSha || !dirty;
+    document.getElementById('disconnectGithub').disabled = githubBusy;
+  }
+
+  function rememberSync(sha, serializedTickets) {
+    localStorage.setItem(SYNC_KEY, JSON.stringify({ sha, tickets: serializedTickets }));
+    githubSha = sha;
+    syncedTickets = serializedTickets;
+  }
+
+  async function githubRequest(method, body) {
+    const response = await fetch(GITHUB_URL, {
+      method,
+      cache: 'no-store',
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'Authorization': 'Bearer ' + githubToken,
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(body ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    if (!response.ok) throw new Error('GitHub request failed (HTTP ' + response.status + '). Check the token, repository access and connection.');
+    return response.json();
+  }
+
+  async function fetchGithubState() {
+    const file = await githubRequest('GET');
+    if (!file.sha || file.encoding !== 'base64' || typeof file.content !== 'string') {
+      throw new Error('GitHub returned an invalid data file.');
+    }
+    const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, '')), c => c.charCodeAt(0));
+    const state = readSnapshot(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return { sha: file.sha, state, tickets: normalizeTickets(state.tickets) };
+  }
+
+  document.getElementById('connectGithub').addEventListener('click', async () => {
+    const tokenInput = document.getElementById('githubToken');
+    const token = tokenInput.value.trim();
+    tokenInput.value = '';
+    if (!token) {
+      syncError = 'Enter a GitHub token to connect.';
+      updateGithubStatus();
+      return;
+    }
+    githubToken = token;
+    githubSha = '';
+    githubBusy = true;
+    syncError = '';
+    updateGithubStatus();
+    try {
+      const remote = await fetchGithubState();
+      const local = JSON.stringify(tickets);
+      const remoteTickets = JSON.stringify(remote.tickets);
+      if (localDataExists && local !== remoteTickets && local !== syncedTickets) {
+        if (!confirm('This browser has unsynced changes that differ from GitHub.\n\nOK: load GitHub data and keep a browser recovery copy of the current data. Export a JSON backup first if needed.\nCancel: keep the current data without connecting.')) {
+          githubToken = '';
+          syncError = 'Local changes kept. Export a backup, then reconnect and import it to reconcile with GitHub.';
+          return;
+        }
+        localStorage.setItem(SYNC_KEY + '_conflict_backup_' + new Date().toISOString(), JSON.stringify(snapshot()));
+        updateConflictBackupButton();
+      }
+      rememberSync(remote.sha, remoteTickets);
+      tickets = remote.tickets;
+      stateSavedAt = remote.state.savedAt;
+      localDataExists = true;
+      automaticSaveBlocked = false;
+      writeBrowserBackup();
+      if (browserBackupError) throw new Error('GitHub data loaded, but browser backup failed: ' + browserBackupError);
+      refreshFilterResults();
+      updateLastUpdated();
+      render();
+    } catch (error) {
+      githubToken = '';
+      githubSha = '';
+      syncError = 'Could not connect: ' + error.message;
+    } finally {
+      githubBusy = false;
+      updateGithubStatus();
+    }
+  });
+
+  document.getElementById('syncGithub').addEventListener('click', async () => {
+    if (!githubToken || !githubSha || githubBusy) return;
+    githubBusy = true;
+    syncError = '';
+    updateGithubStatus();
+    try {
+      const remote = await fetchGithubState();
+      if (remote.sha !== githubSha) {
+        throw new Error('GitHub data changed since it was loaded. Nothing was overwritten. Export a backup and reconnect to reconcile.');
+      }
+      const stateText = JSON.stringify(snapshot());
+      const sentTickets = JSON.stringify(tickets);
+      const bytes = new TextEncoder().encode(stateText);
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      const result = await githubRequest('PUT', {
+        message: 'Update tracker data',
+        content: btoa(binary),
+        sha: githubSha
+      });
+      if (!result.content || !result.content.sha) throw new Error('GitHub did not confirm the saved file SHA. Reconnect before saving again.');
+      rememberSync(result.content.sha, sentTickets);
+    } catch (error) {
+      syncError = 'Sync failed: ' + error.message;
+      if (syncError.includes('changed since') || syncError.includes('HTTP 409') || syncError.includes('HTTP 422')) githubSha = '';
+    } finally {
+      githubBusy = false;
+      updateGithubStatus();
+    }
+  });
+
+  document.getElementById('disconnectGithub').addEventListener('click', () => {
+    githubToken = '';
+    githubSha = '';
+    document.getElementById('githubToken').value = '';
+    syncError = '';
+    updateGithubStatus();
+  });
+
+  function updateConflictBackupButton() {
+    const keys = Object.keys(localStorage).filter(key => key.startsWith(SYNC_KEY + '_conflict_backup_')).sort();
+    document.getElementById('exportConflictBackup').classList.toggle('hidden', !keys.length);
+    return keys;
+  }
+
+  document.getElementById('exportConflictBackup').addEventListener('click', () => {
+    try {
+      const keys = updateConflictBackupButton();
+      if (!keys.length) throw new Error('No local recovery copy found.');
+      const state = readSnapshot(localStorage.getItem(keys[keys.length - 1]));
+      const blob = new Blob([JSON.stringify({ version: 3, tickets: state.tickets }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'jira_tracker_local_recovery.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      showToast('Cannot download recovery: ' + error.message);
+    }
+  });
+
+  document.getElementById('saveJiraBase').addEventListener('click', () => {
+    const value = document.getElementById('jiraBase').value.trim();
+    try {
+      if (value) {
+        const url = new URL(value);
+        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Use an HTTPS browse URL without credentials, query or fragment.');
+        baseUrl = url.href.endsWith('/') ? url.href : url.href + '/';
+      } else {
+        baseUrl = '';
+      }
+      localStorage.setItem(JIRA_URL_KEY, baseUrl);
+      render();
+      showToast('Jira browse URL saved in this browser');
+    } catch (error) {
+      showToast('Could not save Jira browse URL: ' + error.message);
+    }
+  });
+
+  function saveCollapsed() {
+    saveViewState();
+  }
+
+  function serializeHtml(stateText) {
+    const documentCopy = new DOMParser().parseFromString(HTML_TEMPLATE, 'text/html');
+    documentCopy.getElementById('trackerState').textContent = stateText.replace(/</g, '\\u003c');
+    return '<!DOCTYPE html>\n' + documentCopy.documentElement.outerHTML;
+  }
+
+  async function flushHtmlSave() {
+    clearTimeout(fileSaveTimer);
+    if (fileWriting || !fileHandle || !fileDirty) return;
+    fileWriting = true;
+    try {
+      while (fileDirty) {
+        const stateText = JSON.stringify(snapshot());
+        const html = serializeHtml(stateText);
+        fileDirty = false;
+        setSaveStatus('Saving HTML... ' + backupStatus(), browserBackupError ? 'error' : '');
+        const currentFile = await fileHandle.getFile();
+        if (await currentFile.text() !== lastFileContents) {
+          fileNeedsReload = true;
+          throw new Error('The HTML file changed outside this tracker. Reload it before reconnecting to avoid overwriting those changes.');
+        }
+        const writable = await fileHandle.createWritable();
+        try {
+          await writable.write(html);
+          await writable.close();
+        } catch (error) {
+          try {
+            await writable.abort();
+          } catch (abortError) {
+            console.error('Could not abort the failed HTML write:', abortError);
+          }
+          throw error;
+        }
+        lastFileContents = html;
+        expectedEmbeddedState = stateText.replace(/</g, '\\u003c');
+        fileBaseSavedAt = JSON.parse(stateText).savedAt;
+        writeBrowserBackup();
+      }
+      fileSaveError = '';
+      setSaveStatus('Saved to HTML: ' + fileHandle.name + '. ' + backupStatus(), browserBackupError ? 'error' : 'saved');
+    } catch (error) {
+      console.error('HTML autosave failed:', error);
+      fileDirty = true;
+      fileHandle = null;
+      fileSaveError = 'HTML autosave failed: ' + error.message;
+      updateHtmlSaveButtons();
+      setSaveStatus(fileSaveError + ' ' + backupStatus(), 'error');
+      showToast('HTML was not saved. See the save status.');
+    } finally {
+      fileWriting = false;
+    }
+  }
+
+  async function enableHtmlSave({ automatic = false, chooseNew = false } = {}) {
+    if (automaticSaveBlocked) {
+      setSaveStatus('HTML autosave is blocked because the saved ticket data could not be validated. Repair or restore the data before saving.', 'error');
+      return;
+    }
+    if (fileNeedsReload) {
+      setSaveStatus(fileSaveError + ' ' + backupStatus(), 'error');
+      return;
+    }
+    if (fileConnecting || fileHandle) return;
+    fileConnecting = true;
+    updateHtmlSaveButtons();
+    try {
+      let handle = chooseNew ? null : rememberedFileHandle;
+      if (!handle) {
+        if (automatic) return;
+        const handles = await window.showOpenFilePicker({
+          multiple: false,
+          types: [{ description: 'This Jira Tracker HTML file', accept: { 'text/html': ['.html', '.htm'] } }]
+        });
+        handle = handles[0];
+      }
+      const permission = automatic ? await handle.queryPermission({ mode: 'readwrite' }) :
+        await handle.requestPermission({ mode: 'readwrite' });
+      if (automatic && permission !== 'granted') {
+        setSaveStatus('Remembered file: ' + handle.name + '. Click Reconnect HTML autosave to allow writing; selecting the file again is not normally needed.');
+        return;
+      }
+      if (permission !== 'granted') {
+        throw new Error('Write permission was not granted. Allow writing to enable HTML autosave.');
+      }
+      if (location.protocol === 'file:' && handle.name !== decodeURIComponent(location.pathname.split('/').pop())) {
+        throw new Error('Select the HTML file currently open in this tab.');
+      }
+      const contents = await (await handle.getFile()).text();
+      const selected = new DOMParser().parseFromString(contents, 'text/html');
+      if (!selected.getElementById('trackerScript') || !selected.getElementById('trackerState') ||
+          selected.getElementById('trackerScript').textContent !== document.getElementById('trackerScript').textContent ||
+          selected.getElementById('trackerState').textContent !== expectedEmbeddedState) {
+        throw new Error('The selected file does not match the open tracker. Open the latest file and try again.');
+      }
+      fileHandle = handle;
+      rememberedFileHandle = handle;
+      lastFileContents = contents;
+      fileSaveError = '';
+      try {
+        await storedFileHandle('put', handle);
+        rememberingFileError = '';
+      } catch (error) {
+        console.error('Cannot remember the selected HTML file:', error);
+        rememberingFileError = error.message;
+      }
+      if (fileDirty || !expectedEmbeddedState.trim()) {
+        persistState();
+        await flushHtmlSave();
+      } else {
+        setSaveStatus('HTML autosave enabled: ' + handle.name + '. Future changes will be saved into this file. ' + backupStatus(), 'saved');
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        setSaveStatus('No file selected. HTML autosave is off. ' + (stateSavedAt ? backupStatus() : 'Existing data is unchanged.'));
+      } else {
+        console.error('Cannot enable HTML autosave:', error);
+        fileSaveError = 'Cannot enable HTML autosave: ' + error.message;
+        setSaveStatus(fileSaveError + (stateSavedAt ? ' ' + backupStatus() : ''), 'error');
+        showToast('HTML autosave is off. See the save status.');
+      }
+    } finally {
+      fileConnecting = false;
+      updateHtmlSaveButtons();
+    }
+  }
+
+  function updateLastUpdated() {
+    const now = new Date();
+    document.getElementById('lastUpdated').textContent = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    document.getElementById('totalCount').textContent = tickets.length;
+  }
+
+  function ticketId(t) { return t.prefix + '-' + t.num; }
+
+  function localDateIso(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return year + '-' + month + '-' + day;
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '–';
+    const d = new Date(iso + 'T00:00:00');
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function reviewAge(iso, now = new Date()) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+    const date = new Date(iso + 'T00:00:00Z');
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return null;
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((today - date.getTime()) / 86400000);
+  }
+
+  function reviewColor(iso, now = new Date()) {
+    const age = reviewAge(iso, now);
+    return age === null || age < 0 ? '' : age <= 5 ? 'green' : age <= 14 ? 'yellow' : 'red';
+  }
+
+  function normalizeEdd(value) {
+    if (value === undefined || value === null || value === '' || value === '–') return '';
+    if (typeof value !== 'string' || reviewAge(value) === null) {
+      throw new Error('Invalid EDD: use YYYY-MM-DD or leave blank');
+    }
+    return value;
+  }
+
+  function eddColor(iso, now = new Date()) {
+    const age = reviewAge(iso, now);
+    if (age === null) return '';
+    if (age > 0) return 'review-old';
+    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    function monthLimit(months) {
+      const endOfMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + months + 1, 0));
+      endOfMonth.setUTCDate(Math.min(today.getUTCDate(), endOfMonth.getUTCDate()));
+      return endOfMonth.toISOString().slice(0, 10);
+    }
+    return iso <= monthLimit(1) ? 'review-aging' : iso <= monthLimit(3) ? 'review-recent' : '';
+  }
+
+  function updateReviewColors() {
+    const now = new Date();
+    document.querySelectorAll('[data-field="lastReview"]').forEach(input => {
+      const age = reviewAge(input.value, now);
+      input.classList.remove('review-recent', 'review-aging', 'review-old');
+      if (age === null) {
+        input.title = 'Last review date is missing or invalid';
+      } else if (age < 0) {
+        input.title = 'Last review date is in the future';
+      } else {
+        const color = reviewColor(input.value, now);
+        input.classList.add(color === 'green' ? 'review-recent' : color === 'yellow' ? 'review-aging' : 'review-old');
+        input.title = 'Last reviewed ' + age + ' day' + (age === 1 ? '' : 's') + ' ago';
+      }
+    });
+    document.querySelectorAll('[data-field="edd"]').forEach(input => {
+      const color = eddColor(input.value, now);
+      input.classList.remove('review-recent', 'review-aging', 'review-old');
+      if (color) input.classList.add(color);
+      input.title = !input.value ? 'EDD not set' : color === 'review-old' ? 'EDD is overdue' :
+        color === 'review-aging' ? 'EDD is due within 1 month' :
+        color === 'review-recent' ? 'EDD is due within 3 months' : 'EDD is more than 3 months away';
+    });
+  }
+
+  function displayToIso(display) {
+    if (!display || display === '–') return '';
+    const parts = display.split(' ');
+    if (parts.length < 3) return '';
+    const months = {jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};
+    const mon = months[parts[1].toLowerCase().replace('.','')];
+    if (!mon) return '';
+    return parts[2] + '-' + mon + '-' + parts[0].padStart(2,'0');
+  }
+
+  function getPrefixes() {
+    const set = {};
+    tickets.forEach(t => set[t.prefix] = true);
+    return Object.keys(set).sort();
+  }
+
+  function renderStats() {
+    const counts = {};
+    tickets.forEach(t => {
+      const s = normalizeStatus(t.status);
+      counts[s] = (counts[s] || 0) + 1;
+    });
+    const container = document.getElementById('headerStats');
+    container.replaceChildren();
+    STATUS_OPTIONS.forEach(s => {
+      if (counts[s]) {
+        const stat = document.createElement('span');
+        stat.className = 'stat';
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = STATUS_COLORS[s] || 'var(--text-quaternary)';
+        stat.append(dot, document.createTextNode(counts[s] + ' ' + s));
+        container.appendChild(stat);
+      }
+    });
+  }
+
+  function renderMultiFilter(id, allLabel, options, selected) {
+    const root = document.getElementById(id);
+    const active = root.contains(document.activeElement) ? document.activeElement : null;
+    const focusedValue = active && active.tagName === 'INPUT' ? active.value : null;
+    root.querySelector('summary').textContent = selected.length ? allLabel.replace(/^All /, '') + ': ' + selected.length + ' selected' : allLabel;
+    const list = root.querySelector('.multi-options');
+    list.replaceChildren();
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'btn';
+    clear.textContent = 'Clear selections';
+    clear.addEventListener('click', () => {
+      list.querySelectorAll('input').forEach(input => { input.checked = false; });
+      root.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    list.appendChild(clear);
+    options.forEach(option => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = option.value;
+      input.checked = selected.indexOf(option.value) >= 0;
+      if (option.className) label.classList.add(option.className);
+      label.append(input, document.createTextNode(option.label));
+      if (option.color) label.style.color = option.color;
+      list.appendChild(label);
+    });
+    if (active) {
+      const replacement = focusedValue === null ? clear :
+        Array.from(list.querySelectorAll('input')).find(input => input.value === focusedValue);
+      if (replacement) replacement.focus();
+    }
+  }
+
+  function renderFilters() {
+    const prefixes = getPrefixes();
+    const preferredPrefixes = ['POEH', 'ETDE', 'FOEH', 'EXEH', 'EXPT'];
+    const filterPrefixes = prefixes.slice().sort((a, b) => {
+      const aRank = preferredPrefixes.indexOf(a);
+      const bRank = preferredPrefixes.indexOf(b);
+      const aPriority = aRank < 0 ? preferredPrefixes.length : aRank;
+      const bPriority = bRank < 0 ? preferredPrefixes.length : bRank;
+      return aPriority - bPriority || a.localeCompare(b, 'en');
+    });
+    renderMultiFilter('prefixFilter', 'All Jira Projects', filterPrefixes.map(p => ({
+      value: p,
+      label: p,
+      className: ['POEH', 'ETDE'].includes(p) ? 'prefix-highlight-blue' :
+        ['FOEH', 'EXEH', 'EXPT'].includes(p) ? 'prefix-highlight-orange' : ''
+    })), prefixFilter);
+    renderMultiFilter('statusFilter', 'All statuses', STATUS_OPTIONS.map(s => ({ value: s, label: s, color: STATUS_COLORS[s] })), statusFilter);
+    renderMultiFilter('typeFilter', 'All types', TYPE_OPTIONS.map(t => ({ value: t, label: t })).concat({ value: '__none__', label: 'No type' }), typeFilter);
+    renderMultiFilter('priorityFilter', 'All priorities', PRIORITY_OPTIONS.map(p => ({ value: p, label: p })).concat({ value: '__none__', label: 'No priority' }), priorityFilter);
+
+    function fillSelect(id, values, includeEmpty = true) {
+      const select = document.getElementById(id);
+      const options = [];
+      if (includeEmpty) {
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = '— none —';
+        options.push(empty);
+      }
+      values.forEach(value => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        if (id === 'newStatus') {
+          option.style.color = STATUS_COLORS[value] || 'var(--text-quaternary)';
+          option.style.background = 'var(--bg)';
+        }
+        options.push(option);
+      });
+      select.replaceChildren(...options);
+    }
+
+    fillSelect('newStatus', STATUS_OPTIONS, false);
+    fillSelect('newType', TYPE_OPTIONS);
+    fillSelect('newPriority', PRIORITY_OPTIONS);
+  }
+
+  function matchesFilter(t) {
+    if (!filterResults) return matchesCurrentFilter(t);
+    const id = ticketId(t);
+    if (!filterResults.has(id)) filterResults.set(id, matchesCurrentFilter(t));
+    return filterResults.get(id);
+  }
+
+  function matchesCurrentFilter(t) {
+    if (reviewColorFilter && reviewColor(t.lastReview) !== reviewColorFilter) return false;
+    if (withoutEdd && t.edd) return false;
+    if (eddMonthFilter && (!t.edd || t.edd.slice(0, 7) !== eddMonthFilter)) return false;
+    if (foDashboardFilter && t.foDashboard !== (foDashboardFilter === 'yes')) return false;
+    if (lastUpdateFrom || lastUpdateTo) {
+      if (lastUpdateFrom && lastUpdateTo && lastUpdateFrom > lastUpdateTo) return false;
+      const date = t.lastReview || '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00'))) return false;
+      if (lastUpdateFrom && date < lastUpdateFrom) return false;
+      if (lastUpdateTo && date > lastUpdateTo) return false;
+    }
+    if (prefixFilter.length && prefixFilter.indexOf(t.prefix) === -1) return false;
+    if (typeFilter.length && !typeFilter.some(value => value === '__none__' ? !t.type : (t.type || '').toLowerCase() === value.toLowerCase())) return false;
+    if (priorityFilter.length && priorityFilter.indexOf(t.priority || '__none__') === -1) return false;
+
+    const s = normalizeStatus(t.status);
+    if (hideDone && DONE_STATUSES.indexOf(s) >= 0) return false;
+    if (statusFilter.length && statusFilter.indexOf(s) === -1) return false;
+
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase();
+      const id = ticketId(t).toLowerCase();
+      const desc = (t.desc || '').toLowerCase();
+      const rem = (t.remarks || '').toLowerCase();
+      const typ = (t.type || '').toLowerCase();
+      const prio = (t.priority || '').toLowerCase();
+      if (id.indexOf(term) === -1 && desc.indexOf(term) === -1 && rem.indexOf(term) === -1 && typ.indexOf(term) === -1 && prio.indexOf(term) === -1) return false;
+    }
+    return true;
+  }
+
+  function hasActiveFilter() {
+    return !!(searchTerm || statusFilter.length || prefixFilter.length || typeFilter.length || priorityFilter.length ||
+      foDashboardFilter || eddMonthFilter || withoutEdd || reviewColorFilter || lastUpdateFrom || lastUpdateTo || hideDone);
+  }
+
+  function refreshFilterResults() {
+    filterResults = null;
+    if (hasActiveFilter()) {
+      filterResults = new Map(tickets.map(ticket => [ticketId(ticket), matchesFilter(ticket)]));
+    }
+  }
+
+  function getPrioritySortValue(p) {
+    if (!p) return 999;
+    const num = parseInt(p.substring(1), 10);
+    return isNaN(num) ? 999 : num;
+  }
+
+  function isTemporaryTicket(ticket) {
+    return /^Temp$/i.test(ticket.prefix);
+  }
+
+  function ticketSort(a, b) {
+    const priority = getPrioritySortValue(a.priority) - getPrioritySortValue(b.priority);
+    if (priority) return priority;
+    return a.num.length - b.num.length || a.num.localeCompare(b.num);
+  }
+
+  function createTicketSelect(field, id, options, value, colorMap) {
+    const select = document.createElement('select');
+    select.className = 'status-select';
+    select.dataset.field = field;
+    select.dataset.id = id;
+    if (field === 'priority') {
+      select.style.color = colorMap[value] || 'var(--text-quaternary)';
+      select.style.fontWeight = '600';
+    }
+    if (field === 'status') {
+      const color = colorMap[value] || 'var(--text-quaternary)';
+      select.style.color = color;
+      select.style.borderColor = 'color-mix(in srgb, ' + color + ' 40%, transparent)';
+      select.style.background = 'color-mix(in srgb, ' + color + ' 8%, transparent)';
+      select.style.fontWeight = '600';
+    }
+    const allOptions = field === 'status' ? options : [''].concat(options);
+    allOptions.forEach(optionValue => {
+      const option = document.createElement('option');
+      option.value = optionValue;
+      option.textContent = optionValue || '—';
+      option.selected = optionValue === (value || '');
+      if (field === 'status') {
+        option.style.color = colorMap[optionValue] || 'var(--text-quaternary)';
+        option.style.background = 'var(--bg)';
+        option.style.fontWeight = '600';
+      }
+      select.appendChild(option);
+    });
+    return select;
+  }
+
+  function render() {
+    renderStats();
+    renderFilters();
+    const tbody = document.getElementById('tbody');
+    const prefixes = getPrefixes();
+    const rows = document.createDocumentFragment();
+    let filteredCount = 0;
+    const filteredIds = [];
+
+    prefixes.forEach(prefix => {
+      const group = tickets
+        .filter(t => t.prefix === prefix)
+        .sort(ticketSort);
+
+      const visible = group.filter(matchesFilter);
+      if (visible.length === 0) return;
+      filteredCount += visible.length;
+      const ids = visible.map(ticketId);
+      filteredIds.push(...ids);
+
+      const isCollapsed = !!collapsed[prefix];
+      const headerRow = document.createElement('tr');
+      headerRow.className = 'prefix-header';
+      const headerCell = document.createElement('td');
+      headerCell.colSpan = 9;
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'prefix-toggle';
+      toggle.dataset.prefix = prefix;
+      toggle.setAttribute('aria-expanded', String(!isCollapsed));
+      const label = document.createElement('span');
+      label.textContent = prefix;
+      const count = document.createElement('span');
+      count.className = 'prefix-count';
+      count.textContent = visible.length + ' ticket' + (visible.length !== 1 ? 's' : '');
+      const icon = document.createElement('span');
+      icon.className = 'collapse-icon';
+      icon.textContent = isCollapsed ? '▸' : '▾';
+      toggle.append(label, count, icon);
+      const idList = document.createElement('span');
+      idList.className = 'jira-id-list prefix-id-list';
+      idList.textContent = ids.join(', ');
+      headerCell.append(toggle, idList);
+      headerRow.appendChild(headerCell);
+      rows.appendChild(headerRow);
+
+      if (!isCollapsed) {
+        visible.forEach(t => {
+          const id = ticketId(t);
+          const row = document.createElement('tr');
+          row.dataset.ticket = id;
+          const ticketCell = document.createElement('td');
+          ticketCell.className = 'ticket-id';
+          if (isTemporaryTicket(t) || !baseUrl) {
+            ticketCell.textContent = id;
+          } else {
+            const link = document.createElement('a');
+            link.href = baseUrl + id;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = id;
+            ticketCell.appendChild(link);
+          }
+          row.appendChild(ticketCell);
+
+          function addCell(control) {
+            const cell = document.createElement('td');
+            cell.appendChild(control);
+            row.appendChild(cell);
+          }
+
+          const description = document.createElement('textarea');
+          description.className = 'remarks-input';
+          description.dataset.field = 'desc';
+          description.dataset.id = id;
+          description.rows = 2;
+          description.style.minWidth = '200px';
+          description.value = t.desc || '';
+          addCell(description);
+          addCell(createTicketSelect('priority', id, PRIORITY_OPTIONS, t.priority, PRIORITY_COLORS));
+          addCell(createTicketSelect('type', id, TYPE_OPTIONS, t.type, {}));
+          addCell(createTicketSelect('status', id, STATUS_OPTIONS, t.status, STATUS_COLORS));
+
+          const dashboardCell = document.createElement('td');
+          const dashboard = document.createElement('input');
+          dashboard.type = 'checkbox';
+          dashboard.dataset.field = 'foDashboard';
+          dashboard.dataset.id = id;
+          dashboard.setAttribute('aria-label', 'FO Dashboard for ' + id);
+          dashboard.checked = t.foDashboard;
+          dashboardCell.appendChild(dashboard);
+          row.appendChild(dashboardCell);
+
+          function addDateCell(field, labelText, value) {
+            const cell = document.createElement('td');
+            const input = document.createElement('input');
+            input.type = 'date';
+            input.className = 'date-input';
+            input.dataset.field = field;
+            input.dataset.id = id;
+            input.setAttribute('aria-label', labelText + ' for ' + id);
+            input.value = value || '';
+            cell.appendChild(input);
+            row.appendChild(cell);
+          }
+
+          addDateCell('lastReview', 'Last review', t.lastReview);
+          addDateCell('edd', 'EDD', t.edd);
+
+          const remarksCell = document.createElement('td');
+          const remarks = document.createElement('textarea');
+          remarks.className = 'remarks-input';
+          remarks.dataset.field = 'remarks';
+          remarks.dataset.id = id;
+          remarks.rows = 2;
+          remarks.value = t.remarks || '';
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'delete-btn';
+          remove.dataset.delete = id;
+          remove.title = 'Delete ticket ' + id;
+          remove.setAttribute('aria-label', 'Delete ticket ' + id);
+          remove.textContent = '×';
+          remarksCell.append(remarks, remove);
+          row.appendChild(remarksCell);
+          rows.appendChild(row);
+        });
+      }
+    });
+
+    tbody.replaceChildren(rows);
+    document.getElementById('filteredJiraIds').textContent = filteredIds.length ? filteredIds.join(', ') : 'No matching tickets.';
+    updateReviewColors();
+    document.getElementById('filteredCount').textContent = filteredCount;
+    document.getElementById('filteredTotalCount').textContent = tickets.length;
+    document.getElementById('emptyState').classList.toggle('hidden', filteredCount > 0);
+
+    tbody.querySelectorAll('.prefix-toggle').forEach(button => {
+      button.addEventListener('click', () => {
+        const p = button.dataset.prefix;
+        collapsed[p] = !collapsed[p];
+        saveCollapsed();
+        render();
+      });
+    });
+
+    tbody.querySelectorAll('[data-delete]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-delete');
+        if (confirm('Delete ' + id + '?\n\nThis will remove the ticket from the tracker.')) {
+          tickets = tickets.filter(t => ticketId(t) !== id);
+          if (filterResults) filterResults.delete(id);
+          saveData();
+          showToast(id + ' deleted');
+          render();
+        }
+      });
+    });
+
+    // Bind edit field changes
+    tbody.querySelectorAll('[data-field]').forEach(el => {
+      el.addEventListener('change', () => {
+        const id = el.getAttribute('data-id');
+        const field = el.getAttribute('data-field');
+        const t = tickets.find(x => ticketId(x) === id);
+        if (!t) return;
+
+        const value = el.type === 'checkbox' ? el.checked : el.value;
+        if (t[field] !== value) {
+          t[field] = value;
+
+          const autoReviewFields = ['status', 'priority', 'type', 'edd'];
+          const autoReviewed = field !== 'lastReview' && autoReviewFields.includes(field);
+          if (autoReviewed) {
+            const todayIso = localDateIso();
+            t.lastReview = todayIso;
+            const dateInput = el.closest('tr').querySelector('[data-field="lastReview"]');
+            if (dateInput) {
+              dateInput.value = todayIso;
+            }
+          }
+
+          saveData();
+          updateReviewColors();
+          showToast(autoReviewed ? id + ' updated and reviewed today' : id + ' updated');
+          if (filterResults) {
+            if (field === 'priority' || field === 'status') {
+              const colors = field === 'priority' ? PRIORITY_COLORS : STATUS_COLORS;
+              const color = colors[value] || 'var(--text-quaternary)';
+              el.style.color = color;
+              if (field === 'status') {
+                el.style.borderColor = 'color-mix(in srgb, ' + color + ' 40%, transparent)';
+                el.style.background = 'color-mix(in srgb, ' + color + ' 8%, transparent)';
+              }
+            }
+            if (field === 'status') renderStats();
+          } else if (field === 'type' || field === 'status' || field === 'priority' || field === 'foDashboard' ||
+              field === 'lastReview' || (field === 'edd' && (eddMonthFilter || withoutEdd)) ||
+              ((field === 'desc' || field === 'remarks') && searchTerm)) {
+            render();
+          }
+        }
+      });
+    });
+
+  }
+
+  function openHtmlFolder(url = location.href) {
+    const file = new URL(url);
+    if (file.protocol !== 'file:') {
+      throw new Error('The folder path is available only when this HTML file is opened directly from disk.');
+    }
+    let path = decodeURIComponent(file.pathname).replace(/\//g, '\\');
+    if (file.hostname && file.hostname !== 'localhost') {
+      path = '\\\\' + file.hostname + path;
+    } else if (/^\\[A-Za-z]:\\/.test(path)) {
+      path = path.slice(1);
+    } else {
+      throw new Error('This location is not a Windows file path.');
+    }
+    return path.slice(0, path.lastIndexOf('\\') + 1);
+  }
+
+  function showFolderPath(visible) {
+    document.getElementById('folderPathPanel').classList.toggle('hidden', !visible);
+    const button = document.getElementById('toggleFolderPathBtn');
+    button.setAttribute('aria-expanded', String(visible));
+    button.textContent = visible ? 'Hide HTML folder' : 'Show HTML folder';
+  }
+
+  function toggleFolderPath() {
+    const visible = document.getElementById('folderPathPanel').classList.contains('hidden');
+    showFolderPath(visible);
+    if (visible && !document.getElementById('folderPathValue').value) {
+      try {
+        document.getElementById('folderPathValue').value = openHtmlFolder();
+        document.getElementById('folderPathMessage').textContent = 'Folder of the HTML file open in this tab. Use Copy folder path to copy it for File Explorer.';
+      } catch (error) {
+        console.error('Cannot determine the open HTML folder:', error);
+        document.getElementById('folderPathMessage').textContent = error.message;
+      }
+    }
+  }
+
+  async function copyFolderPath() {
+    const message = document.getElementById('folderPathMessage');
+    const input = document.getElementById('folderPathValue');
+    showFolderPath(true);
+    input.value = '';
+    try {
+      input.value = openHtmlFolder();
+    } catch (error) {
+      console.error('Cannot determine the open HTML folder:', error);
+      message.textContent = error.message;
+      showToast('Folder path unavailable. See the message below the toolbar.');
+      return;
+    }
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('Clipboard access is unavailable in this browser.');
+      }
+      await navigator.clipboard.writeText(input.value);
+      message.textContent = 'Copied. Paste into the File Explorer address bar and press Enter. This is the open HTML folder, not a separately selected autosave destination.';
+      showToast('Folder path copied');
+    } catch (error) {
+      console.error('Cannot copy the folder path:', error);
+      input.focus();
+      input.select();
+      message.textContent = 'Automatic copy failed: ' + error.message + ' Press Ctrl+C to copy the selected path, then paste it into File Explorer.';
+      showToast('Automatic copy failed. The folder path is selected for manual copying.');
+    }
+  }
+
+  function showToast(msg) {
+    const toast = document.getElementById('toast');
+    toast.textContent = msg;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2000);
+  }
+
+  function openModal(id, focusId) {
+    lastFocusedBeforeModal = document.activeElement;
+    document.getElementById(id).classList.add('show');
+    document.getElementById(focusId).focus();
+  }
+
+  function closeModal(overlay) {
+    overlay.classList.remove('show');
+    if (!document.querySelector('.modal-overlay.show') && lastFocusedBeforeModal && lastFocusedBeforeModal.isConnected) {
+      lastFocusedBeforeModal.focus();
+      lastFocusedBeforeModal = null;
+    }
+  }
+
+  function markdownCell(value) {
+    return String(value || '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+  }
+
+  async function copyText(text, successMessage) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('Clipboard API is unavailable');
+      }
+    } catch (error) {
+      const field = document.createElement('textarea');
+      field.value = text;
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.appendChild(field);
+      field.select();
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (copyError) {
+        console.error('Clipboard fallback failed:', copyError);
+      }
+      field.remove();
+      if (!copied) {
+        console.error('Cannot copy text to clipboard:', error);
+        showToast('Copy failed. Check browser clipboard permissions.');
+        return false;
+      }
+    }
+    showToast(successMessage);
+    return true;
+  }
+
+  function exportMarkdown(filteredOnly = false) {
+    const exportTickets = filteredOnly ? tickets.filter(matchesFilter) : tickets;
+    if (filteredOnly && exportTickets.length === 0) {
+      showToast('No tickets match your filters');
+      return;
+    }
+    const now = new Date();
+    let md = '# Jira Tracker Tickets' + (filteredOnly ? ' (filtered)' : '') + '\n';
+    md += '**Last updated:** ' + now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '\n\n';
+    if (filteredOnly) md += '**Filtered count:** ' + exportTickets.length + ' of ' + tickets.length + ' tickets\n\n';
+    md += '| Ticket | Description | Priority | Type | Status | Last Review | Remarks | FO Dashboard | EDD |\n';
+    md += '|--------|-------------|----------|------|--------|-------------|---------|--------------|-----|\n';
+    getPrefixes().forEach(prefix => {
+      exportTickets.filter(t => t.prefix === prefix).sort(ticketSort).forEach(ticket => {
+        const id = ticketId(ticket);
+        const ticketCell = isTemporaryTicket(ticket) || !baseUrl ? id : '[' + id + '](' + baseUrl + id + ')';
+        const cells = [
+          ticketCell, ticket.desc, ticket.priority || '–', ticket.type || '–',
+          ticket.status || '–', formatDate(ticket.lastReview), ticket.remarks,
+          ticket.foDashboard ? 'Y' : 'N', ticket.edd
+        ];
+        md += '| ' + cells.map(markdownCell).join(' | ') + ' |\n';
+      });
+    });
+    copyText(md, 'Markdown copied to clipboard');
+  }
+
+  function copyFilteredIds() {
+    const ids = tickets.filter(matchesFilter).map(ticketId);
+    if (!ids.length) {
+      showToast('No tickets match your filters');
+      return;
+    }
+    copyText(ids.join('\n'), 'Filtered Jira IDs copied');
+  }
+
+  function exportJSON() {
+    const data = { exportedAt: new Date().toISOString(), version: 3, tickets };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'jira_tracker_backup_' + localDateIso() + '.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('JSON backup downloaded');
+  }
+
+  function normalizeImportedTicket(source) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      throw new Error('Ticket row must be an object');
+    }
+    const prefix = String(source.prefix || '').trim().toUpperCase();
+    const num = String(source.num || '').trim();
+    if (!/^[A-Z][A-Z0-9]*$/.test(prefix) || !/^\d+$/.test(num)) {
+      throw new Error('Ticket ID must contain a Jira Project and numeric ID');
+    }
+    const ticket = { prefix, num };
+    ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'foDashboard', 'edd'].forEach(field => {
+      if (!Object.prototype.hasOwnProperty.call(source, field)) return;
+      const value = source[field];
+      if (field === 'foDashboard') {
+        ticket.foDashboard = normalizeFoDashboard(value);
+      } else if (field === 'status') {
+        ticket.status = normalizeStatus(value);
+      } else if (field === 'edd') {
+        ticket.edd = normalizeEdd(value);
+      } else {
+        if (typeof value !== 'string') throw new Error(field + ' must be text');
+        if (field === 'type' && value && !TYPE_OPTIONS.includes(value)) {
+          throw new Error('Unsupported type: ' + value);
+        }
+        if (field === 'lastReview' && value && reviewAge(value) === null) {
+          throw new Error('Invalid Last review date: use YYYY-MM-DD or leave blank');
+        }
+        if (field === 'priority' && value && !PRIORITY_OPTIONS.includes(value)) {
+          throw new Error('Unsupported priority: ' + value);
+        }
+        ticket[field] = value;
+      }
+    });
+    return ticket;
+  }
+
+  function mergeImportedTickets(importedTickets) {
+    const nextTickets = tickets.map(ticket => ({ ...ticket }));
+    const indexById = new Map(nextTickets.map((ticket, index) => [ticketId(ticket), index]));
+    let added = 0;
+    let updated = 0;
+    importedTickets.forEach(imported => {
+      const id = ticketId(imported);
+      const index = indexById.get(id);
+      if (index !== undefined) {
+        const target = nextTickets[index];
+        Object.keys(imported).forEach(key => {
+          if (key !== 'prefix' && key !== 'num') target[key] = imported[key];
+        });
+        updated++;
+      } else {
+        const ticket = {
+          prefix: imported.prefix,
+          num: imported.num,
+          desc: imported.desc || '',
+          priority: imported.priority || '',
+          type: imported.type || '',
+          status: imported.status || normalizeStatus(''),
+          foDashboard: imported.foDashboard === true,
+          lastReview: imported.lastReview || '',
+          edd: imported.edd || '',
+          remarks: imported.remarks || ''
+        };
+        indexById.set(id, nextTickets.length);
+        nextTickets.push(ticket);
+        added++;
+      }
+    });
+    tickets = nextTickets;
+    if (added || updated) saveData();
+    showToast('Imported: ' + added + ' added, ' + updated + ' updated');
+  }
+
+  function importJSON(text) {
+    try {
+      const data = JSON.parse(text);
+      if (!data || !Array.isArray(data.tickets)) throw new Error('No tickets array found');
+      const importedTickets = data.tickets.map((ticket, index) => {
+        try {
+          return normalizeImportedTicket(ticket);
+        } catch (error) {
+          throw new Error('Ticket ' + (index + 1) + ': ' + error.message);
+        }
+      });
+      mergeImportedTickets(importedTickets);
+      return true;
+    } catch (error) {
+      console.error('JSON import failed:', error);
+      showToast('Invalid JSON import: ' + error.message);
+      return false;
+    }
+  }
+
+  function parseDelimitedRecords(text, delimiter) {
+    const records = [];
+    let record = [];
+    let field = '';
+    let quoted = false;
+    for (let index = 0; index < text.length; index++) {
+      const character = text[index];
+      if (quoted) {
+        if (character === '"' && text[index + 1] === '"') {
+          field += '"';
+          index++;
+        } else if (character === '"') {
+          quoted = false;
+        } else {
+          field += character;
+        }
+      } else if (character === '"' && field === '') {
+        quoted = true;
+      } else if (character === delimiter) {
+        record.push(field);
+        field = '';
+      } else if (character === '\n' || character === '\r') {
+        if (character === '\r' && text[index + 1] === '\n') index++;
+        record.push(field);
+        records.push(record);
+        record = [];
+        field = '';
+      } else {
+        field += character;
+      }
+    }
+    if (quoted) throw new Error('Unclosed quote in delimited import');
+    if (field || record.length) {
+      record.push(field);
+      records.push(record);
+    }
+    return records;
+  }
+
+  function splitMarkdownRow(line) {
+    const cells = [];
+    let field = '';
+    const text = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+    for (let index = 0; index < text.length; index++) {
+      if (text[index] === '\\' && text[index + 1] === '|') {
+        field += '|';
+        index++;
+      } else if (text[index] === '|') {
+        cells.push(field.trim());
+        field = '';
+      } else {
+        field += text[index];
+      }
+    }
+    cells.push(field.trim());
+    return cells;
+  }
+
+  function parseImport(text) {
+    const lines = text.split(/\r?\n/);
+    const markdown = lines.some(line => line.trim().startsWith('|'));
+    let records;
+    if (markdown) {
+      records = lines.map((line, index) => ({ cells: line.trim().startsWith('|') ? splitMarkdownRow(line) : [], line: index + 1 }));
+    } else {
+      const firstLine = lines.find(line => line.trim()) || '';
+      const delimiter = firstLine.includes('\t') ? '\t' : ',';
+      records = parseDelimitedRecords(text, delimiter).map((cells, index) => ({ cells, line: index + 1 }));
+    }
+
+    const importedTickets = [];
+    const parseErrors = [];
+    records.forEach(({ cells, line }) => {
+      if (!cells.length || cells.every(cell => !cell.trim())) return;
+      const first = cells[0].trim();
+      if (first.startsWith('#') || /^ticket(?:\s+id)?$/i.test(first) || /^[-:\s]+$/.test(first)) return;
+      if (markdown && cells.every(cell => /^[-:\s]+$/.test(cell))) return;
+      if (cells.length < 2) {
+        parseErrors.push('Line ' + line + ': not enough columns');
+        return;
+      }
+
+      const ticketText = first.replace(/^\[([^\]]+)\]\([^)]+\)$/, '$1').trim();
+      const match = ticketText.match(/^([A-Za-z][A-Za-z0-9]*)[-–](\d+)$/);
+      if (!match) {
+        parseErrors.push('Line ' + line + ': invalid ticket ID "' + ticketText + '"');
+        return;
+      }
+
+      let candidate;
+      if (cells.length >= 7) {
+        const lastReview = displayToIso(cells[5]) || (cells[5] === '–' ? '' : cells[5]);
+        candidate = { prefix: match[1], num: match[2], status: cells[4] === '–' ? '' : cells[4], remarks: cells[6] };
+        if (cells[1]) candidate.desc = cells[1].replace(/<br\s*\/?>/gi, '\n');
+        if (cells[2] && cells[2] !== '–') candidate.priority = cells[2];
+        if (cells[3] && cells[3] !== '–') candidate.type = cells[3];
+        if (lastReview) candidate.lastReview = lastReview;
+        if (cells.length >= 8) candidate.foDashboard = cells[7];
+        if (cells.length >= 9) candidate.edd = cells[8];
+      } else if (cells.length === 6) {
+        const lastReview = displayToIso(cells[4]) || (cells[4] === '–' ? '' : cells[4]);
+        candidate = { prefix: match[1], num: match[2], status: cells[3] === '–' ? '' : cells[3], remarks: cells[5] };
+        if (cells[1]) candidate.desc = cells[1];
+        if (cells[2] && cells[2] !== '–') candidate.type = cells[2];
+        if (lastReview) candidate.lastReview = lastReview;
+      } else {
+        const lastReview = displayToIso(cells[3]) || (cells[3] === '–' ? '' : cells[3]);
+        candidate = { prefix: match[1], num: match[2], status: cells[2] || '', remarks: cells[4] || '' };
+        if (cells[1]) candidate.desc = cells[1];
+        if (lastReview) candidate.lastReview = lastReview;
+      }
+      try {
+        importedTickets.push(normalizeImportedTicket(candidate));
+      } catch (error) {
+        parseErrors.push('Line ' + line + ': ' + error.message);
+      }
+    });
+    return { importedTickets, parseErrors };
+  }
+
+  function applyFilters() {
+    refreshFilterResults();
+    render();
+    saveViewState();
+  }
+
+  document.getElementById('reapplyFiltersBtn').addEventListener('click', applyFilters);
+  document.getElementById('search').addEventListener('input', (e) => { searchTerm = e.target.value; applyFilters(); });
+  function selectedFilter(id) {
+    return Array.from(document.getElementById(id).querySelectorAll('input:checked'), input => input.value);
+  }
+  document.getElementById('statusFilter').addEventListener('change', () => { statusFilter = selectedFilter('statusFilter'); applyFilters(); });
+  document.getElementById('prefixFilter').addEventListener('change', () => { prefixFilter = selectedFilter('prefixFilter'); applyFilters(); });
+  document.getElementById('typeFilter').addEventListener('change', () => { typeFilter = selectedFilter('typeFilter'); applyFilters(); });
+  document.getElementById('priorityFilter').addEventListener('change', () => { priorityFilter = selectedFilter('priorityFilter'); applyFilters(); });
+  document.addEventListener('click', event => {
+    document.querySelectorAll('.multi-filter[open]').forEach(root => {
+      if (!root.contains(event.target)) root.open = false;
+    });
+  });
+  document.getElementById('foDashboardFilter').addEventListener('change', (e) => { foDashboardFilter = e.target.value; applyFilters(); });
+  document.getElementById('reviewColorFilter').addEventListener('change', (e) => { reviewColorFilter = e.target.value; applyFilters(); });
+  function updateWithoutEddButton() {
+    const button = document.getElementById('withoutEddBtn');
+    button.classList.toggle('btn-primary', withoutEdd);
+    button.setAttribute('aria-pressed', String(withoutEdd));
+  }
+
+  document.getElementById('eddMonthFilter').addEventListener('change', (e) => {
+    eddMonthFilter = e.target.value;
+    if (eddMonthFilter) withoutEdd = false;
+    updateWithoutEddButton();
+    applyFilters();
+  });
+  document.getElementById('withoutEddBtn').addEventListener('click', () => {
+    withoutEdd = !withoutEdd;
+    if (withoutEdd) {
+      eddMonthFilter = '';
+      document.getElementById('eddMonthFilter').value = '';
+    }
+    updateWithoutEddButton();
+    applyFilters();
+  });
+  document.getElementById('clearEddMonth').addEventListener('click', () => {
+    eddMonthFilter = '';
+    document.getElementById('eddMonthFilter').value = '';
+    applyFilters();
+  });
+
+  function updateLastUpdateRange(save = true) {
+    const fromInput = document.getElementById('lastUpdateFrom');
+    const toInput = document.getElementById('lastUpdateTo');
+    lastUpdateFrom = fromInput.value;
+    lastUpdateTo = toInput.value;
+    const invalid = !!(lastUpdateFrom && lastUpdateTo && lastUpdateFrom > lastUpdateTo);
+    fromInput.setCustomValidity(invalid ? 'From date must be on or before To date.' : '');
+    toInput.setCustomValidity(invalid ? 'To date must be on or after From date.' : '');
+    fromInput.setAttribute('aria-invalid', String(invalid));
+    toInput.setAttribute('aria-invalid', String(invalid));
+    document.getElementById('lastUpdateError').classList.toggle('hidden', !invalid);
+    refreshFilterResults();
+    render();
+    if (save !== false) saveViewState();
+  }
+
+  document.getElementById('lastUpdateFrom').addEventListener('change', updateLastUpdateRange);
+  document.getElementById('lastUpdateTo').addEventListener('change', updateLastUpdateRange);
+  document.getElementById('clearLastUpdate').addEventListener('click', () => {
+    document.getElementById('lastUpdateFrom').value = '';
+    document.getElementById('lastUpdateTo').value = '';
+    updateLastUpdateRange();
+  });
+
+  document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+    searchTerm = '';
+    statusFilter = [];
+    prefixFilter = [];
+    typeFilter = [];
+    priorityFilter = [];
+    foDashboardFilter = '';
+    eddMonthFilter = '';
+    withoutEdd = false;
+    reviewColorFilter = '';
+    updateWithoutEddButton();
+    hideDone = false;
+    ['search', 'foDashboardFilter', 'eddMonthFilter', 'reviewColorFilter', 'lastUpdateFrom', 'lastUpdateTo'].forEach(id => {
+      document.getElementById(id).value = '';
+    });
+    const hideDoneBtn = document.getElementById('hideDoneBtn');
+    hideDoneBtn.classList.remove('btn-primary');
+    hideDoneBtn.setAttribute('aria-pressed', 'false');
+    hideDoneBtn.textContent = 'Hide done';
+    updateLastUpdateRange();
+  });
+
+  document.getElementById('hideDoneBtn').addEventListener('click', (e) => {
+    hideDone = !hideDone;
+    e.target.classList.toggle('btn-primary', hideDone);
+    e.target.setAttribute('aria-pressed', String(hideDone));
+    e.target.textContent = hideDone ? 'Show done' : 'Hide done';
+    applyFilters();
+  });
+
+  document.getElementById('expandAll').addEventListener('click', () => { collapsed = {}; saveCollapsed(); render(); });
+  document.getElementById('collapseAll').addEventListener('click', () => { getPrefixes().forEach(p => collapsed[p] = true); saveCollapsed(); render(); });
+  document.getElementById('exportBtn').addEventListener('click', () => exportMarkdown());
+  document.getElementById('exportFilteredBtn').addEventListener('click', () => exportMarkdown(true));
+  document.getElementById('copyFilteredIdsBtn').addEventListener('click', copyFilteredIds);
+  document.getElementById('exportJsonBtn').addEventListener('click', exportJSON);
+  document.getElementById('enableHtmlSaveBtn').addEventListener('click', () => enableHtmlSave());
+  document.getElementById('chooseHtmlFileBtn').addEventListener('click', () => enableHtmlSave({ chooseNew: true }));
+  document.getElementById('copyFolderPathBtn').addEventListener('click', copyFolderPath);
+  document.getElementById('toggleFolderPathBtn').addEventListener('click', toggleFolderPath);
+
+  window.addEventListener('beforeunload', (event) => {
+    if (location.protocol === 'file:' ? (fileDirty || fileWriting) :
+        (localDataExists && (syncedTickets === null || JSON.stringify(tickets) !== syncedTickets))) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushHtmlSave();
+    else updateReviewColors();
+  });
+  setInterval(updateReviewColors, 60000);
+
+  document.getElementById('addTicketBtn').addEventListener('click', () => {
+    openModal('addModal', 'newTicketId');
+    document.getElementById('newTicketId').value = prefixFilter.length === 1 ? prefixFilter[0] + '-' : '';
+    document.getElementById('newDesc').value = '';
+    document.getElementById('newType').value = prefixFilter.length === 1 && prefixFilter[0] === 'OBF' ? 'e-form' : '';
+    document.getElementById('newPriority').value = '';
+    document.getElementById('newStatus').value = 'Not Start';
+    document.getElementById('newFoDashboard').checked = false;
+    document.getElementById('newDate').value = localDateIso();
+    document.getElementById('newEdd').value = '';
+    document.getElementById('newRemarks').value = '';
+    document.getElementById('newTicketId').focus();
+  });
+
+  document.getElementById('cancelAdd').addEventListener('click', () => closeModal(document.getElementById('addModal')));
+
+  document.getElementById('confirmAdd').addEventListener('click', () => {
+    const match = /^([A-Z][A-Z0-9]*)-(\d+)$/.exec(document.getElementById('newTicketId').value.trim().toUpperCase());
+    if (!match) {
+      showToast('Enter a valid ticket ID, e.g. FOEH-123');
+      return;
+    }
+    const [, prefix, num] = match;
+    if (tickets.find(t => t.prefix === prefix && t.num === num)) {
+      showToast('Ticket ' + prefix + '-' + num + ' already exists');
+      return;
+    }
+    const edd = document.getElementById('newEdd').value;
+    if (edd && reviewAge(edd) === null) {
+      showToast('EDD must be a valid date');
+      return;
+    }
+    const lastReview = document.getElementById('newDate').value;
+    if (lastReview && reviewAge(lastReview) === null) {
+      showToast('Last review must be a valid date');
+      return;
+    }
+    tickets.push({
+      prefix: prefix,
+      num: num,
+      desc: document.getElementById('newDesc').value.trim(),
+      type: document.getElementById('newType').value,
+      priority: document.getElementById('newPriority').value,
+      status: document.getElementById('newStatus').value,
+      foDashboard: document.getElementById('newFoDashboard').checked,
+      lastReview,
+      edd,
+      remarks: document.getElementById('newRemarks').value.trim()
+    });
+    saveData();
+    closeModal(document.getElementById('addModal'));
+    showToast(prefix + '-' + num + ' added');
+    render();
+  });
+
+  document.getElementById('importBtn').addEventListener('click', () => {
+    document.getElementById('importText').value = '';
+    openModal('importModal', 'importText');
+  });
+  document.getElementById('cancelImport').addEventListener('click', () => {
+    closeModal(document.getElementById('importModal'));
+  });
+  document.getElementById('confirmImport').addEventListener('click', () => {
+    const text = document.getElementById('importText').value;
+    if (!text.trim()) {
+      showToast('Nothing to import');
+      return;
+    }
+    if (text.trim().startsWith('{')) {
+      if (importJSON(text)) {
+        closeModal(document.getElementById('importModal'));
+        render();
+      }
+      return;
+    }
+    try {
+      const { importedTickets, parseErrors } = parseImport(text);
+      if (parseErrors.length) {
+        console.warn('Import errors:', parseErrors);
+        showToast('Import cancelled: ' + parseErrors.length + ' invalid row(s). See the console for details.');
+        return;
+      }
+      mergeImportedTickets(importedTickets);
+      closeModal(document.getElementById('importModal'));
+      render();
+    } catch (error) {
+      console.error('Delimited import failed:', error);
+      showToast('Import failed: ' + error.message);
+    }
+  });
+
+  document.querySelectorAll('.modal-overlay').forEach(overlay => {
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal(overlay);
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.multi-filter[open]').forEach(root => { root.open = false; });
+      document.querySelectorAll('.modal-overlay.show').forEach(closeModal);
+    }
+    if (e.key === 'Tab') {
+      const modal = document.querySelector('.modal-overlay.show .modal');
+      if (modal) {
+        const focusable = Array.from(modal.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'));
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+      e.preventDefault();
+      document.getElementById('search').focus();
+    }
+  });
+
+  // Init
+  loadData();
+  try {
+    const savedSync = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
+    if (savedSync && typeof savedSync.tickets === 'string') syncedTickets = savedSync.tickets;
+    baseUrl = localStorage.getItem(JIRA_URL_KEY) || '';
+    document.getElementById('jiraBase').value = baseUrl;
+    updateConflictBackupButton();
+  } catch (error) {
+    syncError = 'Could not read browser sync settings: ' + error.message;
+  }
+  updateGithubStatus();
+  loadViewState();
+  updateLastUpdated();
+  renderFilters();
+  const restoredFilters = { search: searchTerm, foDashboardFilter, eddMonthFilter, reviewColorFilter, lastUpdateFrom, lastUpdateTo };
+  Object.keys(restoredFilters).forEach(id => {
+    document.getElementById(id).value = restoredFilters[id];
+  });
+  document.getElementById('hideDoneBtn').classList.toggle('btn-primary', hideDone);
+  document.getElementById('hideDoneBtn').setAttribute('aria-pressed', String(hideDone));
+  document.getElementById('hideDoneBtn').textContent = hideDone ? 'Show done' : 'Hide done';
+  updateWithoutEddButton();
+  updateLastUpdateRange(false);
+  const canSaveHtml = location.protocol === 'file:' && window.isSecureContext && typeof window.showOpenFilePicker === 'function';
+  if (location.protocol !== 'file:') {
+    document.getElementById('htmlSaveControls').classList.add('hidden');
+    document.getElementById('htmlSaveStatus').textContent = 'Changes are backed up in this browser. Use Sync to GitHub to save across devices.';
+    document.querySelector('.footer span').textContent = 'Use Backup JSON for an additional copy. GitHub sync is manual.';
+  }
+  if (!canSaveHtml) {
+    document.getElementById('enableHtmlSaveBtn').disabled = true;
+    if (location.protocol === 'file:') setSaveStatus('HTML autosave is unavailable here. Open this file in desktop Edge/Chrome. Changes can still be backed up in this browser.', 'error');
+  }
+  if (loadMessages.length) {
+    setSaveStatus(loadMessages.join(' ') + (canSaveHtml ? '' : ' HTML autosave is unavailable here.'), 'error');
+  }
+  if (canSaveHtml) restoreRememberedFile();
+})();
+</script></body></html>
