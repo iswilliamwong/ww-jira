@@ -2,7 +2,8 @@
 <html lang="en"><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Jira Tracker v3.3</title>
+<title>WW Jira Tracker</title>
+<link rel="icon" href="https://jira.atlassian.com/favicon.ico" referrerpolicy="no-referrer">
 <style>
   :root {
     --bg: #ffffff;
@@ -501,7 +502,7 @@
 
 <div class="header">
   <div>
-    <h1>Jira Tracker</h1>
+    <h1>WW Jira Tracker</h1>
     <div class="subtitle">Last updated: <span id="lastUpdated">–</span> | <span id="totalCount">0</span> tickets</div>
   </div>
   <div class="header-actions">
@@ -515,7 +516,7 @@
 <div class="toolbar">
   <div class="toolbar-group" role="group" aria-label="Filters">
   <span class="toolbar-label">Filters</span>
-  <input type="text" class="search" id="search" placeholder="Search ticket, description, remarks…">
+  <input type="text" class="search" id="search" placeholder="Search ticket, description, owner, remarks…">
   <details class="multi-filter" id="statusFilter"><summary class="select">All statuses</summary><div class="multi-options" role="group" aria-label="Status filter"></div></details>
   <details class="multi-filter" id="prefixFilter"><summary class="select">All Jira Projects</summary><div class="multi-options" role="group" aria-label="Jira Project filter"></div></details>
   <details class="multi-filter" id="typeFilter"><summary class="select">All types</summary><div class="multi-options" role="group" aria-label="Type filter"></div></details>
@@ -572,11 +573,12 @@
   <div class="toolbar-group" role="group" aria-label="GitHub sync">
   <span class="toolbar-label">GitHub sync</span>
   <input class="search" id="githubToken" type="password" autocomplete="off" placeholder="Fine-grained GitHub token" aria-label="GitHub token">
+  <label><input id="rememberGithub" type="checkbox"> Remember token on this browser</label>
   <button class="btn" id="connectGithub">Connect &amp; load</button>
   <button class="btn" id="syncGithub" disabled>Sync to GitHub</button>
   <button class="btn" id="disconnectGithub">Disconnect</button>
   <button class="btn hidden" id="exportConflictBackup">Download local recovery</button>
-  <span class="toolbar-hint">Fine-grained token: private ww-jira-data, Contents read/write. Token stays in this tab.</span>
+  <span class="toolbar-hint">Fine-grained token: private ww-jira-data, Contents read/write. Remember only on a trusted device.</span>
   </div>
   <div class="toolbar-group" role="group" aria-label="Jira links">
   <label for="jiraBase">Jira browse URL</label>
@@ -584,7 +586,7 @@
   <button class="btn" id="saveJiraBase">Save URL</button>
   </div>
 </div>
-<div class="save-status" id="githubStatus" role="status" aria-live="polite">Not connected. Changes are unsynced. Create a fine-grained token for the private data repository with Contents read/write; the token stays in this tab only.</div>
+<div class="save-status" id="githubStatus" role="status" aria-live="polite">Not connected. Changes are unsynced.</div>
 <div class="filter-summary hidden" id="folderPathPanel">
   <label for="folderPathValue">Open HTML folder:</label>
   <input class="search" id="folderPathValue" type="text" readonly="" style="width:100%;margin-top:4px;" aria-describedby="folderPathMessage">
@@ -616,6 +618,7 @@
         <th>FO<br>dashboard</th>
         <th>Last review</th>
         <th>EDD</th>
+        <th>Action owner</th>
         <th>Remarks</th>
       </tr>
     </thead>
@@ -623,6 +626,7 @@
   </table>
   <div class="empty hidden" id="emptyState">No tickets match your filters.</div>
 </div>
+<datalist id="actionOwnerOptions"></datalist>
 
 <div class="footer">
   <span>HTML autosave writes ticket edits, imports and deletions into this file. View settings stay in this browser. The selected file is remembered; reconnect may require a permission click. Wait for "Saved to HTML" before closing.</span>
@@ -667,6 +671,10 @@
       <input type="date" id="newEdd">
     </div>
     <div class="form-group">
+      <label for="newActionOwner">Action owner</label>
+      <input type="text" id="newActionOwner" list="actionOwnerOptions" autocomplete="off">
+    </div>
+    <div class="form-group">
       <label for="newRemarks">Remarks</label>
       <textarea id="newRemarks" rows="2" placeholder="Owner, notes…"></textarea>
     </div>
@@ -682,7 +690,7 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="importModalTitle" style="max-width:600px;">
     <h2 id="importModalTitle">Import tickets</h2>
     <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">
-      Paste markdown table rows, CSV, or JSON backup. Format: <code>Ticket | Description | Priority | Type | Status | Last Review | Remarks | FO Dashboard | EDD</code> (FO Dashboard: Y/N; EDD: YYYY-MM-DD or blank). Older formats are also supported.
+      Paste markdown table rows, CSV, or JSON backup. Format: <code>Ticket | Description | Priority | Type | Status | Last Review | Remarks | FO Dashboard | EDD | Action owner</code> (FO Dashboard: Y/N; EDD: YYYY-MM-DD or blank). Older formats are also supported.
     </p>
     <textarea class="import-area" id="importText" aria-label="Tickets to import" placeholder="Paste here…"></textarea>
     <div class="modal-actions">
@@ -723,7 +731,9 @@
   let fileNeedsReload = false;
   let browserBackupError = '';
   let browserBackupCurrent = false;
+  let recoveryNeedsRepair = false;
   const SYNC_KEY = STORAGE_KEY + '_github_sync_v1_' + location.pathname;
+  const TOKEN_KEY = STORAGE_KEY + '_github_token_v1_' + location.pathname;
   const JIRA_URL_KEY = STORAGE_KEY + '_jira_url_v1_' + location.pathname;
   const GITHUB_URL = 'https://api.github.com/repos/iswilliamwong/ww-jira-data/contents/tickets.json';
   let githubToken = '';
@@ -773,6 +783,7 @@
 
 
   let tickets = [];
+  let actionOwners = [];
   let collapsed = {};
   let searchTerm = '';
   let statusFilter = [];
@@ -869,8 +880,9 @@
     const state = JSON.parse(text);
     if (!state || state.version !== 1 || !Array.isArray(state.tickets) ||
         !state.tickets.every(t => t && typeof t.prefix === 'string' && typeof t.num === 'string' &&
-          ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'edd'].every(field => t[field] === undefined || typeof t[field] === 'string') &&
+          ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'edd', 'actionOwner'].every(field => t[field] === undefined || typeof t[field] === 'string') &&
           (t.foDashboard === undefined || typeof t.foDashboard === 'boolean')) ||
+        (state.actionOwners !== undefined && (!Array.isArray(state.actionOwners) || !state.actionOwners.every(owner => typeof owner === 'string'))) ||
         (state.collapsed !== undefined && (!state.collapsed || typeof state.collapsed !== 'object' || Array.isArray(state.collapsed))) ||
         typeof state.savedAt !== 'string' || !Number.isFinite(Date.parse(state.savedAt))) {
       throw new Error('Invalid saved tracker state');
@@ -893,9 +905,14 @@
     }
     try {
       const raw = localStorage.getItem(RECOVERY_KEY);
-      if (raw) recovery = readSnapshot(raw);
+      if (raw) {
+        recovery = readSnapshot(raw);
+        normalizeTickets(recovery.tickets);
+      }
     } catch (error) {
       console.error('Cannot read browser recovery data:', error);
+      recovery = null;
+      recoveryNeedsRepair = true;
       automaticSaveBlocked = true;
       loadMessages.push('Browser recovery data could not be read: ' + error.message);
     }
@@ -940,7 +957,8 @@
         }
       }
       if (state) {
-        automaticSaveBlocked = false;
+        actionOwners = collectActionOwners(state.actionOwners || [], tickets);
+        automaticSaveBlocked = recoveryNeedsRepair;
         stateSavedAt = state.savedAt;
         localDataExists = useRecovery || tickets.length > 0;
         if (useRecovery) {
@@ -994,8 +1012,31 @@
     return {
       version: 1,
       savedAt: stateSavedAt,
-      tickets: tickets
+      tickets: tickets,
+      actionOwners
     };
+  }
+
+  function collectActionOwners(owners, ticketList) {
+    const result = [];
+    for (const owner of [...owners, ...ticketList.map(ticket => ticket.actionOwner || '')]) {
+      const name = owner.trim();
+      if (name && !result.some(existing => existing.toLowerCase() === name.toLowerCase())) result.push(name);
+    }
+    return result;
+  }
+
+  function renderActionOwners() {
+    const list = document.getElementById('actionOwnerOptions');
+    list.replaceChildren(...actionOwners.map(name => {
+      const option = document.createElement('option');
+      option.value = name;
+      return option;
+    }));
+  }
+
+  function syncContent(ticketList = tickets, owners = actionOwners) {
+    return JSON.stringify({ tickets: ticketList, actionOwners: owners });
   }
 
   function saveViewState() {
@@ -1099,6 +1140,11 @@
   }
 
   function writeBrowserBackup() {
+    if (recoveryNeedsRepair) {
+      browserBackupError = 'Existing browser recovery data could not be validated; it was not overwritten.';
+      browserBackupCurrent = false;
+      return;
+    }
     try {
       localStorage.setItem(RECOVERY_KEY, JSON.stringify({ ...snapshot(), baseSavedAt: fileBaseSavedAt }));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
@@ -1136,13 +1182,14 @@
   }
 
   function updateGithubStatus() {
-    const dirty = syncedTickets === null || JSON.stringify(tickets) !== syncedTickets;
+    const dirty = syncedTickets === null || syncContent() !== syncedTickets;
     const status = document.getElementById('githubStatus');
     status.textContent = syncError || (githubBusy ? 'Contacting GitHub...' :
       (githubToken && githubSha ? 'Connected; automatic sync is on. ' : 'Not connected. ') +
       (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.'));
     status.dataset.state = syncError ? 'error' : dirty ? '' : 'saved';
     document.getElementById('connectGithub').disabled = githubBusy;
+    document.getElementById('rememberGithub').disabled = githubBusy;
     document.getElementById('syncGithub').disabled = githubBusy || !githubToken || !githubSha || !dirty;
     document.getElementById('disconnectGithub').disabled = githubBusy;
   }
@@ -1157,7 +1204,7 @@
     clearTimeout(githubSyncTimer);
     githubSyncTimer = null;
     if (!githubToken || !githubSha || githubAutoPaused || githubBusy ||
-        JSON.stringify(tickets) === syncedTickets) return;
+        syncContent() === syncedTickets) return;
     githubSyncTimer = setTimeout(syncGithub, 3000);
   }
 
@@ -1184,13 +1231,16 @@
     }
     const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, '')), c => c.charCodeAt(0));
     const state = readSnapshot(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    return { sha: file.sha, state, tickets: normalizeTickets(state.tickets) };
+    const remoteTickets = normalizeTickets(state.tickets);
+    return { sha: file.sha, state, tickets: remoteTickets, owners: collectActionOwners(state.actionOwners || [], remoteTickets) };
   }
 
-  document.getElementById('connectGithub').addEventListener('click', async () => {
-    const tokenInput = document.getElementById('githubToken');
-    const token = tokenInput.value.trim();
-    tokenInput.value = '';
+  async function connectGithub(token) {
+    if (recoveryNeedsRepair) {
+      syncError = 'Cannot connect: browser recovery data could not be validated. Back it up and repair it before connecting.';
+      updateGithubStatus();
+      return;
+    }
     if (!token) {
       syncError = 'Enter a GitHub token to connect.';
       updateGithubStatus();
@@ -1205,8 +1255,8 @@
     updateGithubStatus();
     try {
       const remote = await fetchGithubState();
-      const local = JSON.stringify(tickets);
-      const remoteTickets = JSON.stringify(remote.tickets);
+      const local = syncContent();
+      const remoteTickets = syncContent(remote.tickets, remote.owners);
       if (localDataExists && local !== remoteTickets && local !== syncedTickets) {
         if (!confirm('This browser has unsynced changes that differ from GitHub.\n\nOK: load GitHub data and keep a browser recovery copy of the current data. Export a JSON backup first if needed.\nCancel: keep the current data without connecting.')) {
           githubToken = '';
@@ -1218,6 +1268,7 @@
       }
       rememberSync(remote.sha, remoteTickets);
       tickets = remote.tickets;
+      actionOwners = remote.owners;
       stateSavedAt = remote.state.savedAt;
       localDataExists = true;
       automaticSaveBlocked = false;
@@ -1226,6 +1277,13 @@
       refreshFilterResults();
       updateLastUpdated();
       render();
+      if (document.getElementById('rememberGithub').checked) {
+        try {
+          localStorage.setItem(TOKEN_KEY, token);
+        } catch (error) {
+          syncError = 'Connected, but the token could not be remembered: ' + error.message;
+        }
+      }
     } catch (error) {
       githubToken = '';
       githubSha = '';
@@ -1234,6 +1292,26 @@
       githubBusy = false;
       updateGithubStatus();
     }
+  }
+  document.getElementById('connectGithub').addEventListener('click', () => {
+    const tokenInput = document.getElementById('githubToken');
+    const token = tokenInput.value.trim();
+    tokenInput.value = '';
+    connectGithub(token);
+  });
+
+  document.getElementById('rememberGithub').addEventListener('change', event => {
+    try {
+      if (event.target.checked) {
+        if (githubToken && githubSha) localStorage.setItem(TOKEN_KEY, githubToken);
+      } else {
+        localStorage.removeItem(TOKEN_KEY);
+      }
+      if (syncError.startsWith('Could not change saved token:')) syncError = '';
+    } catch (error) {
+      syncError = 'Could not change saved token: ' + error.message;
+    }
+    updateGithubStatus();
   });
 
   async function syncGithub() {
@@ -1250,7 +1328,7 @@
         throw new Error('GitHub data changed since it was loaded. Nothing was overwritten. Export a backup and reconnect to reconcile.');
       }
       const stateText = JSON.stringify(snapshot());
-      const sentTickets = JSON.stringify(tickets);
+      const sentTickets = syncContent();
       const bytes = new TextEncoder().encode(stateText);
       let binary = '';
       for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -1280,6 +1358,12 @@
     githubSha = '';
     document.getElementById('githubToken').value = '';
     syncError = '';
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      document.getElementById('rememberGithub').checked = false;
+    } catch (error) {
+      syncError = 'Disconnected, but the saved token could not be removed: ' + error.message;
+    }
     updateGithubStatus();
   });
 
@@ -1294,7 +1378,7 @@
       const keys = updateConflictBackupButton();
       if (!keys.length) throw new Error('No local recovery copy found.');
       const state = readSnapshot(localStorage.getItem(keys[keys.length - 1]));
-      const blob = new Blob([JSON.stringify({ version: 3, tickets: state.tickets }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ version: 3, tickets: state.tickets, actionOwners: state.actionOwners || [] }, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -1684,9 +1768,10 @@
       const id = ticketId(t).toLowerCase();
       const desc = (t.desc || '').toLowerCase();
       const rem = (t.remarks || '').toLowerCase();
+      const owner = (t.actionOwner || '').toLowerCase();
       const typ = (t.type || '').toLowerCase();
       const prio = (t.priority || '').toLowerCase();
-      if (id.indexOf(term) === -1 && desc.indexOf(term) === -1 && rem.indexOf(term) === -1 && typ.indexOf(term) === -1 && prio.indexOf(term) === -1) return false;
+      if (id.indexOf(term) === -1 && desc.indexOf(term) === -1 && owner.indexOf(term) === -1 && rem.indexOf(term) === -1 && typ.indexOf(term) === -1 && prio.indexOf(term) === -1) return false;
     }
     return true;
   }
@@ -1754,6 +1839,7 @@
   function render() {
     renderStats();
     renderFilters();
+    renderActionOwners();
     const tbody = document.getElementById('tbody');
     const prefixes = getPrefixes();
     const rows = document.createDocumentFragment();
@@ -1775,7 +1861,7 @@
       const headerRow = document.createElement('tr');
       headerRow.className = 'prefix-header';
       const headerCell = document.createElement('td');
-      headerCell.colSpan = 9;
+      headerCell.colSpan = 10;
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'prefix-toggle';
@@ -1860,6 +1946,16 @@
           addDateCell('lastReview', 'Last review', t.lastReview);
           addDateCell('edd', 'EDD', t.edd);
 
+          const owner = document.createElement('input');
+          owner.type = 'text';
+          owner.className = 'search';
+          owner.dataset.field = 'actionOwner';
+          owner.dataset.id = id;
+          owner.setAttribute('list', 'actionOwnerOptions');
+          owner.setAttribute('aria-label', 'Action owner for ' + id);
+          owner.value = t.actionOwner || '';
+          addCell(owner);
+
           const remarksCell = document.createElement('td');
           const remarks = document.createElement('textarea');
           remarks.className = 'remarks-input';
@@ -1919,9 +2015,14 @@
         const t = tickets.find(x => ticketId(x) === id);
         if (!t) return;
 
-        const value = el.type === 'checkbox' ? el.checked : el.value;
+        const value = el.type === 'checkbox' ? el.checked : field === 'actionOwner' ? el.value.trim() : el.value;
         if (t[field] !== value) {
           t[field] = value;
+          if (field === 'actionOwner') {
+            el.value = value;
+            actionOwners = collectActionOwners(actionOwners, tickets);
+            renderActionOwners();
+          }
 
           const autoReviewFields = ['status', 'priority', 'type', 'edd'];
           const autoReviewed = field !== 'lastReview' && autoReviewFields.includes(field);
@@ -1950,7 +2051,7 @@
             if (field === 'status') renderStats();
           } else if (field === 'type' || field === 'status' || field === 'priority' || field === 'foDashboard' ||
               field === 'lastReview' || (field === 'edd' && (eddMonthFilter || withoutEdd)) ||
-              ((field === 'desc' || field === 'remarks') && searchTerm)) {
+              ((field === 'desc' || field === 'remarks' || field === 'actionOwner') && searchTerm)) {
             render();
           }
         }
@@ -2091,8 +2192,8 @@
     let md = '# Jira Tracker Tickets' + (filteredOnly ? ' (filtered)' : '') + '\n';
     md += '**Last updated:** ' + now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '\n\n';
     if (filteredOnly) md += '**Filtered count:** ' + exportTickets.length + ' of ' + tickets.length + ' tickets\n\n';
-    md += '| Ticket | Description | Priority | Type | Status | Last Review | Remarks | FO Dashboard | EDD |\n';
-    md += '|--------|-------------|----------|------|--------|-------------|---------|--------------|-----|\n';
+    md += '| Ticket | Description | Priority | Type | Status | Last Review | Remarks | FO Dashboard | EDD | Action owner |\n';
+    md += '|--------|-------------|----------|------|--------|-------------|---------|--------------|-----|--------------|\n';
     getPrefixes().forEach(prefix => {
       exportTickets.filter(t => t.prefix === prefix).sort(ticketSort).forEach(ticket => {
         const id = ticketId(ticket);
@@ -2100,7 +2201,7 @@
         const cells = [
           ticketCell, ticket.desc, ticket.priority || '–', ticket.type || '–',
           ticket.status || '–', formatDate(ticket.lastReview), ticket.remarks,
-          ticket.foDashboard ? 'Y' : 'N', ticket.edd
+          ticket.foDashboard ? 'Y' : 'N', ticket.edd, ticket.actionOwner
         ];
         md += '| ' + cells.map(markdownCell).join(' | ') + ' |\n';
       });
@@ -2118,7 +2219,7 @@
   }
 
   function exportJSON() {
-    const data = { exportedAt: new Date().toISOString(), version: 3, tickets };
+    const data = { exportedAt: new Date().toISOString(), version: 3, tickets, actionOwners };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2141,7 +2242,7 @@
       throw new Error('Ticket ID must contain a Jira Project and numeric ID');
     }
     const ticket = { prefix, num };
-    ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'foDashboard', 'edd'].forEach(field => {
+    ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'foDashboard', 'edd', 'actionOwner'].forEach(field => {
       if (!Object.prototype.hasOwnProperty.call(source, field)) return;
       const value = source[field];
       if (field === 'foDashboard') {
@@ -2161,13 +2262,13 @@
         if (field === 'priority' && value && !PRIORITY_OPTIONS.includes(value)) {
           throw new Error('Unsupported priority: ' + value);
         }
-        ticket[field] = value;
+        ticket[field] = field === 'actionOwner' ? value.trim() : value;
       }
     });
     return ticket;
   }
 
-  function mergeImportedTickets(importedTickets) {
+  function mergeImportedTickets(importedTickets, importedOwners = []) {
     const nextTickets = tickets.map(ticket => ({ ...ticket }));
     const indexById = new Map(nextTickets.map((ticket, index) => [ticketId(ticket), index]));
     let added = 0;
@@ -2192,6 +2293,7 @@
           foDashboard: imported.foDashboard === true,
           lastReview: imported.lastReview || '',
           edd: imported.edd || '',
+          actionOwner: imported.actionOwner || '',
           remarks: imported.remarks || ''
         };
         indexById.set(id, nextTickets.length);
@@ -2200,7 +2302,9 @@
       }
     });
     tickets = nextTickets;
-    if (added || updated) saveData();
+    const previousOwners = JSON.stringify(actionOwners);
+    actionOwners = collectActionOwners(actionOwners.concat(importedOwners), tickets);
+    if (added || updated || previousOwners !== JSON.stringify(actionOwners)) saveData();
     showToast('Imported: ' + added + ' added, ' + updated + ' updated');
   }
 
@@ -2208,6 +2312,9 @@
     try {
       const data = JSON.parse(text);
       if (!data || !Array.isArray(data.tickets)) throw new Error('No tickets array found');
+      if (data.actionOwners !== undefined && (!Array.isArray(data.actionOwners) || !data.actionOwners.every(owner => typeof owner === 'string'))) {
+        throw new Error('Invalid action owner list');
+      }
       const importedTickets = data.tickets.map((ticket, index) => {
         try {
           return normalizeImportedTicket(ticket);
@@ -2215,7 +2322,7 @@
           throw new Error('Ticket ' + (index + 1) + ': ' + error.message);
         }
       });
-      mergeImportedTickets(importedTickets);
+      mergeImportedTickets(importedTickets, data.actionOwners || []);
       return true;
     } catch (error) {
       console.error('JSON import failed:', error);
@@ -2323,6 +2430,7 @@
         if (lastReview) candidate.lastReview = lastReview;
         if (cells.length >= 8) candidate.foDashboard = cells[7];
         if (cells.length >= 9) candidate.edd = cells[8];
+        if (cells.length >= 10) candidate.actionOwner = cells[9];
       } else if (cells.length === 6) {
         const lastReview = displayToIso(cells[4]) || (cells[4] === '–' ? '' : cells[4]);
         candidate = { prefix: match[1], num: match[2], status: cells[3] === '–' ? '' : cells[3], remarks: cells[5] };
@@ -2460,7 +2568,7 @@
 
   window.addEventListener('beforeunload', (event) => {
     if (location.protocol === 'file:' ? (fileDirty || fileWriting) :
-        (localDataExists && (syncedTickets === null || JSON.stringify(tickets) !== syncedTickets))) {
+        (localDataExists && (syncedTickets === null || syncContent() !== syncedTickets))) {
       event.preventDefault();
       event.returnValue = '';
     }
@@ -2481,6 +2589,7 @@
     document.getElementById('newFoDashboard').checked = false;
     document.getElementById('newDate').value = localDateIso();
     document.getElementById('newEdd').value = '';
+    document.getElementById('newActionOwner').value = '';
     document.getElementById('newRemarks').value = '';
     document.getElementById('newTicketId').focus();
   });
@@ -2518,8 +2627,10 @@
       foDashboard: document.getElementById('newFoDashboard').checked,
       lastReview,
       edd,
+      actionOwner: document.getElementById('newActionOwner').value.trim(),
       remarks: document.getElementById('newRemarks').value.trim()
     });
+    actionOwners = collectActionOwners(actionOwners, tickets);
     saveData();
     closeModal(document.getElementById('addModal'));
     showToast(prefix + '-' + num + ' added');
@@ -2596,11 +2707,17 @@
 
   // Init
   loadData();
+  let rememberedToken = '';
   try {
     const savedSync = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
-    if (savedSync && typeof savedSync.tickets === 'string') syncedTickets = savedSync.tickets;
+    if (savedSync && typeof savedSync.tickets === 'string') {
+      const previous = JSON.parse(savedSync.tickets);
+      syncedTickets = Array.isArray(previous) ? syncContent(previous, collectActionOwners([], previous)) : savedSync.tickets;
+    }
     baseUrl = localStorage.getItem(JIRA_URL_KEY) || '';
     document.getElementById('jiraBase').value = baseUrl;
+    rememberedToken = localStorage.getItem(TOKEN_KEY) || '';
+    document.getElementById('rememberGithub').checked = !!rememberedToken;
     updateConflictBackupButton();
   } catch (error) {
     syncError = 'Could not read browser sync settings: ' + error.message;
@@ -2632,5 +2749,6 @@
     setSaveStatus(loadMessages.join(' ') + (canSaveHtml ? '' : ' HTML autosave is unavailable here.'), 'error');
   }
   if (canSaveHtml) restoreRememberedFile();
+  if (rememberedToken) connectGithub(rememberedToken);
 })();
 </script></body></html>

@@ -7,8 +7,11 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
 
 1. In GitHub settings, create a fine-grained personal access token restricted to
    `ww-jira-data` with **Contents: Read and write** permission.
-2. Open the tracker, enter the token and select **Connect & load**. The token is
-   held in the current tab only; enter it again after reopening the page.
+2. Open the tracker, enter the token and select **Connect & load**. By default
+   the token is held in the current tab only. To reconnect automatically, select
+   **Remember token on this browser** before connecting. The token is stored
+   unencrypted in browser storage and can be read by scripts on this origin;
+   use this option only on a trusted device. **Disconnect** removes it.
 3. While connected, edits are backed up in the browser and automatically synced
    to GitHub after three seconds of inactivity. **Sync to GitHub** saves sooner.
    Use **Backup JSON** for a separate backup.
@@ -20,6 +23,9 @@ review your backup before syncing. When local and remote data differ, choosing
 GitHub saves an additional recovery copy in browser storage, downloadable with
 **Download local recovery**; cancelling keeps the current data. Browser storage
 can be cleared, so keep JSON backups as well.
+
+The Action owner field accepts a name or a previous entry from its suggestions.
+Owner history is included in sync and JSON backups.
 
 For clickable ticket links, enter the Jira browse URL in the tracker on each
 device. It is stored locally, not published with the interface. HTML autosave
