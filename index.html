@@ -181,6 +181,7 @@
   .save-status { margin-bottom: 12px; font-size: 13px; color: var(--text-secondary); }
   .save-status[data-state="error"] { color: var(--danger); }
   .save-status[data-state="saved"] { color: var(--positive); }
+  .github-disconnected { color: var(--danger); font-weight: 700; }
   .btn {
     padding: 8px 14px;
     border: 1px solid var(--border);
@@ -586,7 +587,7 @@
   <button class="btn" id="saveJiraBase">Save URL</button>
   </div>
 </div>
-<div class="save-status" id="githubStatus" role="status" aria-live="polite">Not connected. Changes are unsynced.</div>
+<div class="save-status" id="githubStatus" role="status" aria-live="polite"><strong class="github-disconnected">Not connected.</strong> Changes are unsynced.</div>
 <div class="filter-summary hidden" id="folderPathPanel">
   <label for="folderPathValue">Open HTML folder:</label>
   <input class="search" id="folderPathValue" type="text" readonly="" style="width:100%;margin-top:4px;" aria-describedby="folderPathMessage">
@@ -1184,9 +1185,17 @@
   function updateGithubStatus() {
     const dirty = syncedTickets === null || syncContent() !== syncedTickets;
     const status = document.getElementById('githubStatus');
-    status.textContent = syncError || (githubBusy ? 'Contacting GitHub...' :
-      (githubToken && githubSha ? 'Connected; automatic sync is on. ' : 'Not connected. ') +
-      (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.'));
+    if (syncError || githubBusy || (githubToken && githubSha)) {
+      status.textContent = syncError || (githubBusy ? 'Contacting GitHub...' :
+        'Connected; automatic sync is on. ' +
+        (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.'));
+    } else {
+      const disconnected = document.createElement('strong');
+      disconnected.className = 'github-disconnected';
+      disconnected.textContent = 'Not connected.';
+      status.replaceChildren(disconnected, document.createTextNode(' ' +
+        (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.')));
+    }
     status.dataset.state = syncError ? 'error' : dirty ? '' : 'saved';
     document.getElementById('connectGithub').disabled = githubBusy;
     document.getElementById('rememberGithub').disabled = githubBusy;
