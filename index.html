@@ -523,6 +523,7 @@
   <details class="multi-filter" id="statusFilter"><summary class="select">All statuses</summary><div class="multi-options" role="group" aria-label="Status filter"></div></details>
   <details class="multi-filter" id="prefixFilter"><summary class="select">All Jira Projects</summary><div class="multi-options" role="group" aria-label="Jira Project filter"></div></details>
   <details class="multi-filter" id="typeFilter"><summary class="select">All types</summary><div class="multi-options" role="group" aria-label="Type filter"></div></details>
+  <details class="multi-filter" id="actionOwnerFilter"><summary class="select">All action owners</summary><div class="multi-options" role="group" aria-label="Action owner filter"></div></details>
   <details class="multi-filter" id="priorityFilter"><summary class="select">All priorities</summary><div class="multi-options" role="group" aria-label="Priority filter"></div></details>
   <span class="toolbar-hint">Select multiple values; no selections means all.</span>
   <select class="select" id="foDashboardFilter" aria-label="FO Dashboard filter">
@@ -803,6 +804,7 @@
   let statusFilter = [];
   let prefixFilter = [];
   let typeFilter = [];
+  let actionOwnerFilter = [];
   let priorityFilter = [];
   let foDashboardFilter = '';
   let eddMonthFilter = '';
@@ -1000,6 +1002,7 @@
         statusFilter = normalizeFilter(filters.statusFilter).filter(value => STATUS_OPTIONS.includes(value));
         prefixFilter = normalizeFilter(filters.prefixFilter);
         typeFilter = normalizeFilter(filters.typeFilter);
+        actionOwnerFilter = normalizeFilter(filters.actionOwnerFilter);
         priorityFilter = normalizeFilter(filters.priorityFilter);
         foDashboardFilter = ['yes', 'no'].includes(filters.foDashboardFilter) ? filters.foDashboardFilter : '';
         eddMonthFilter = typeof filters.eddMonthFilter === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(filters.eddMonthFilter) ? filters.eddMonthFilter : '';
@@ -1073,6 +1076,7 @@
         actionOwners = actionOwners.filter(owner => owner !== name);
         saveData();
         renderActionOwners();
+        renderActionOwnerFilter();
       });
       row.append(label, remove);
       return row;
@@ -1095,6 +1099,7 @@
     input.value = '';
     saveData();
     renderActionOwners();
+    renderActionOwnerFilter();
   }
   document.getElementById('addOwner').addEventListener('click', addActionOwner);
   document.getElementById('ownerName').addEventListener('keydown', event => {
@@ -1114,7 +1119,7 @@
       try {
         localStorage.setItem(VIEW_KEY, JSON.stringify({
           collapsed,
-          filters: { searchTerm, statusFilter, prefixFilter, typeFilter, priorityFilter, foDashboardFilter, eddMonthFilter, withoutEdd, reviewColorFilter, lastUpdateFrom, lastUpdateTo, hideDone }
+          filters: { searchTerm, statusFilter, prefixFilter, typeFilter, actionOwnerFilter, priorityFilter, foDashboardFilter, eddMonthFilter, withoutEdd, reviewColorFilter, lastUpdateFrom, lastUpdateTo, hideDone }
         }));
       } catch (error) {
         console.error('Cannot save view settings:', error);
@@ -1795,6 +1800,14 @@
     }
   }
 
+  function renderActionOwnerFilter() {
+    const selectedNames = actionOwnerFilter.filter(value => value.startsWith('owner:')).map(value => value.slice(6));
+    const names = collectActionOwners(actionOwners.concat(selectedNames), tickets);
+    renderMultiFilter('actionOwnerFilter', 'All action owners',
+      names.map(name => ({ value: 'owner:' + name.toLowerCase(), label: name }))
+        .concat({ value: 'none', label: 'No action owner' }), actionOwnerFilter);
+  }
+
   function renderFilters() {
     const prefixes = getPrefixes();
     const preferredPrefixes = ['POEH', 'ETDE', 'FOEH', 'EXEH', 'EXPT'];
@@ -1813,6 +1826,7 @@
     })), prefixFilter);
     renderMultiFilter('statusFilter', 'All statuses', STATUS_OPTIONS.map(s => ({ value: s, label: s, color: STATUS_COLORS[s] })), statusFilter);
     renderMultiFilter('typeFilter', 'All types', TYPE_OPTIONS.map(t => ({ value: t, label: t })).concat({ value: '__none__', label: 'No type' }), typeFilter);
+    renderActionOwnerFilter();
     renderMultiFilter('priorityFilter', 'All priorities', PRIORITY_OPTIONS.map(p => ({ value: p, label: p })).concat({ value: '__none__', label: 'No priority' }), priorityFilter);
 
     function fillSelect(id, values, includeEmpty = true) {
@@ -1863,6 +1877,10 @@
     }
     if (prefixFilter.length && prefixFilter.indexOf(t.prefix) === -1) return false;
     if (typeFilter.length && !typeFilter.some(value => value === '__none__' ? !t.type : (t.type || '').toLowerCase() === value.toLowerCase())) return false;
+    if (actionOwnerFilter.length) {
+      const owner = (t.actionOwner || '').trim().toLowerCase();
+      if (!actionOwnerFilter.includes(owner ? 'owner:' + owner : 'none')) return false;
+    }
     if (priorityFilter.length && priorityFilter.indexOf(t.priority || '__none__') === -1) return false;
 
     const s = normalizeStatus(t.status);
@@ -1883,7 +1901,7 @@
   }
 
   function hasActiveFilter() {
-    return !!(searchTerm || statusFilter.length || prefixFilter.length || typeFilter.length || priorityFilter.length ||
+    return !!(searchTerm || statusFilter.length || prefixFilter.length || typeFilter.length || actionOwnerFilter.length || priorityFilter.length ||
       foDashboardFilter || eddMonthFilter || withoutEdd || reviewColorFilter || lastUpdateFrom || lastUpdateTo || hideDone);
   }
 
@@ -2122,6 +2140,7 @@
           t[field] = value;
           if (field === 'actionOwner') {
             renderActionOwners();
+            renderActionOwnerFilter();
           }
 
           const autoReviewFields = ['status', 'priority', 'type', 'edd'];
@@ -2566,6 +2585,7 @@
   document.getElementById('statusFilter').addEventListener('change', () => { statusFilter = selectedFilter('statusFilter'); applyFilters(); });
   document.getElementById('prefixFilter').addEventListener('change', () => { prefixFilter = selectedFilter('prefixFilter'); applyFilters(); });
   document.getElementById('typeFilter').addEventListener('change', () => { typeFilter = selectedFilter('typeFilter'); applyFilters(); });
+  document.getElementById('actionOwnerFilter').addEventListener('change', () => { actionOwnerFilter = selectedFilter('actionOwnerFilter'); applyFilters(); });
   document.getElementById('priorityFilter').addEventListener('change', () => { priorityFilter = selectedFilter('priorityFilter'); applyFilters(); });
   document.addEventListener('click', event => {
     document.querySelectorAll('.multi-filter[open]').forEach(root => {
@@ -2630,6 +2650,7 @@
     statusFilter = [];
     prefixFilter = [];
     typeFilter = [];
+    actionOwnerFilter = [];
     priorityFilter = [];
     foDashboardFilter = '';
     eddMonthFilter = '';
