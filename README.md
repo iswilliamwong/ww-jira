@@ -24,9 +24,9 @@ GitHub saves an additional recovery copy in browser storage, downloadable with
 **Download local recovery**; cancelling keeps the current data. Browser storage
 can be cleared, so keep JSON backups as well.
 
-The Action owner field accepts a name or a previous entry from its suggestions.
-Manage the list under **View → Action owners**; removing a name does not change
-existing tickets. The list is included in sync and JSON backups.
+Choose an Action owner from the list managed under **View → Action owners**.
+Removing a name does not change existing tickets. The list is included in sync
+and JSON backups.
 
 The Jira browse URL is loaded from private `settings.json` on connection and
 cached in the browser for offline use. The tracker can also save a browser-only

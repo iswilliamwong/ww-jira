@@ -639,7 +639,6 @@
   </table>
   <div class="empty hidden" id="emptyState">No tickets match your filters.</div>
 </div>
-<datalist id="actionOwnerOptions"></datalist>
 
 <div class="footer">
   <span>HTML autosave writes ticket edits, imports and deletions into this file. View settings stay in this browser. The selected file is remembered; reconnect may require a permission click. Wait for "Saved to HTML" before closing.</span>
@@ -685,7 +684,7 @@
     </div>
     <div class="form-group">
       <label for="newActionOwner">Action owner</label>
-      <input type="text" id="newActionOwner" list="actionOwnerOptions" autocomplete="off">
+      <select id="newActionOwner"></select>
     </div>
     <div class="form-group">
       <label for="newRemarks">Remarks</label>
@@ -1041,13 +1040,23 @@
     return result;
   }
 
-  function renderActionOwners() {
-    const list = document.getElementById('actionOwnerOptions');
-    list.replaceChildren(...actionOwners.map(name => {
+  function populateActionOwnerOptions(select, value) {
+    const names = value && !actionOwners.includes(value) ? actionOwners.concat(value) : actionOwners;
+    select.replaceChildren(...[''].concat(names).map(name => {
       const option = document.createElement('option');
       option.value = name;
+      option.textContent = name || '—';
       return option;
     }));
+    select.value = value || '';
+  }
+
+  function renderActionOwners() {
+    const newOwner = document.getElementById('newActionOwner');
+    populateActionOwnerOptions(newOwner, newOwner.value);
+    document.querySelectorAll('select[data-field="actionOwner"]').forEach(select => {
+      populateActionOwnerOptions(select, select.value);
+    });
     const manager = document.getElementById('ownerList');
     manager.replaceChildren(...actionOwners.map(name => {
       const row = document.createElement('div');
@@ -2043,14 +2052,10 @@
           addDateCell('lastReview', 'Last review', t.lastReview);
           addDateCell('edd', 'EDD', t.edd);
 
-          const owner = document.createElement('input');
-          owner.type = 'text';
-          owner.className = 'search action-owner-input';
-          owner.dataset.field = 'actionOwner';
-          owner.dataset.id = id;
-          owner.setAttribute('list', 'actionOwnerOptions');
+          const owner = createTicketSelect('actionOwner', id, [], '', {});
+          owner.classList.add('action-owner-input');
           owner.setAttribute('aria-label', 'Action owner for ' + id);
-          owner.value = t.actionOwner || '';
+          populateActionOwnerOptions(owner, t.actionOwner || '');
           addCell(owner);
 
           const remarksCell = document.createElement('td');
@@ -2116,8 +2121,6 @@
         if (t[field] !== value) {
           t[field] = value;
           if (field === 'actionOwner') {
-            el.value = value;
-            actionOwners = collectActionOwners(actionOwners, [{ actionOwner: value }]);
             renderActionOwners();
           }
 
