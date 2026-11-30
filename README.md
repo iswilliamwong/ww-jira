@@ -9,13 +9,14 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
    `ww-jira-data` with **Contents: Read and write** permission.
 2. Open the tracker, enter the token and select **Connect & load**. The token is
    held in the current tab only; enter it again after reopening the page.
-3. Use **Sync to GitHub** to save changes explicitly. Edits are backed up in the
-   browser but are not automatically uploaded. Use **Backup JSON** for a separate
-   backup.
+3. While connected, edits are backed up in the browser and automatically synced
+   to GitHub after three seconds of inactivity. **Sync to GitHub** saves sooner.
+   Use **Backup JSON** for a separate backup.
 
-If GitHub data changed since loading, sync stops without overwriting it. Export
-local changes, reconnect to load the latest version, then import and review your
-backup before syncing. When local and remote data differ at connection, choosing
+If sync fails, automatic sync pauses and the error is shown; retry manually or
+reconnect. If GitHub data changed since loading, sync stops without overwriting
+it. Export local changes, reconnect to load the latest version, then import and
+review your backup before syncing. When local and remote data differ, choosing
 GitHub saves an additional recovery copy in browser storage, downloadable with
 **Download local recovery**; cancelling keeps the current data. Browser storage
 can be cleared, so keep JSON backups as well.

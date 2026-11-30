@@ -730,6 +730,8 @@
   let githubSha = '';
   let syncedTickets = null;
   let githubBusy = false;
+  let githubSyncTimer = null;
+  let githubAutoPaused = false;
   let syncError = '';
   let localDataExists = false;
   const loadMessages = [];
@@ -1114,13 +1116,14 @@
     localDataExists = true;
     writeBrowserBackup();
     fileDirty = true;
+    scheduleGithubSync();
     updateGithubStatus();
     if (fileHandle) {
       setSaveStatus('HTML changes pending. ' + backupStatus(), browserBackupError ? 'error' : '');
       clearTimeout(fileSaveTimer);
       fileSaveTimer = setTimeout(flushHtmlSave, 400);
     } else if (location.protocol !== 'file:') {
-      setSaveStatus('Changes are backed up in this browser. Use Sync to GitHub to save across devices. ' + backupStatus(), browserBackupError ? 'error' : '');
+      setSaveStatus('Changes are backed up in this browser. GitHub sync runs automatically while connected. ' + backupStatus(), browserBackupError ? 'error' : '');
     } else {
       setSaveStatus((fileSaveError || 'Changes are NOT written to HTML. Enable HTML autosave.') + ' ' + backupStatus(),
         fileSaveError || browserBackupError ? 'error' : '');
@@ -1136,7 +1139,7 @@
     const dirty = syncedTickets === null || JSON.stringify(tickets) !== syncedTickets;
     const status = document.getElementById('githubStatus');
     status.textContent = syncError || (githubBusy ? 'Contacting GitHub...' :
-      (githubToken && githubSha ? 'Connected. ' : 'Not connected. ') +
+      (githubToken && githubSha ? 'Connected; automatic sync is on. ' : 'Not connected. ') +
       (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.'));
     status.dataset.state = syncError ? 'error' : dirty ? '' : 'saved';
     document.getElementById('connectGithub').disabled = githubBusy;
@@ -1148,6 +1151,14 @@
     localStorage.setItem(SYNC_KEY, JSON.stringify({ sha, tickets: serializedTickets }));
     githubSha = sha;
     syncedTickets = serializedTickets;
+  }
+
+  function scheduleGithubSync() {
+    clearTimeout(githubSyncTimer);
+    githubSyncTimer = null;
+    if (!githubToken || !githubSha || githubAutoPaused || githubBusy ||
+        JSON.stringify(tickets) === syncedTickets) return;
+    githubSyncTimer = setTimeout(syncGithub, 3000);
   }
 
   async function githubRequest(method, body) {
@@ -1185,9 +1196,11 @@
       updateGithubStatus();
       return;
     }
+    clearTimeout(githubSyncTimer);
     githubToken = token;
     githubSha = '';
     githubBusy = true;
+    githubAutoPaused = false;
     syncError = '';
     updateGithubStatus();
     try {
@@ -1223,9 +1236,12 @@
     }
   });
 
-  document.getElementById('syncGithub').addEventListener('click', async () => {
+  async function syncGithub() {
+    clearTimeout(githubSyncTimer);
+    githubSyncTimer = null;
     if (!githubToken || !githubSha || githubBusy) return;
     githubBusy = true;
+    githubAutoPaused = false;
     syncError = '';
     updateGithubStatus();
     try {
@@ -1246,15 +1262,20 @@
       if (!result.content || !result.content.sha) throw new Error('GitHub did not confirm the saved file SHA. Reconnect before saving again.');
       rememberSync(result.content.sha, sentTickets);
     } catch (error) {
-      syncError = 'Sync failed: ' + error.message;
+      githubAutoPaused = true;
+      syncError = 'Sync failed; automatic sync paused: ' + error.message;
       if (syncError.includes('changed since') || syncError.includes('HTTP 409') || syncError.includes('HTTP 422')) githubSha = '';
     } finally {
       githubBusy = false;
+      scheduleGithubSync();
       updateGithubStatus();
     }
-  });
+  }
+  document.getElementById('syncGithub').addEventListener('click', syncGithub);
 
   document.getElementById('disconnectGithub').addEventListener('click', () => {
+    clearTimeout(githubSyncTimer);
+    githubSyncTimer = null;
     githubToken = '';
     githubSha = '';
     document.getElementById('githubToken').value = '';
@@ -2600,8 +2621,8 @@
   const canSaveHtml = location.protocol === 'file:' && window.isSecureContext && typeof window.showOpenFilePicker === 'function';
   if (location.protocol !== 'file:') {
     document.getElementById('htmlSaveControls').classList.add('hidden');
-    document.getElementById('htmlSaveStatus').textContent = 'Changes are backed up in this browser. Use Sync to GitHub to save across devices.';
-    document.querySelector('.footer span').textContent = 'Use Backup JSON for an additional copy. GitHub sync is manual.';
+    document.getElementById('htmlSaveStatus').textContent = 'Changes are backed up in this browser. GitHub sync runs automatically while connected.';
+    document.querySelector('.footer span').textContent = 'Use Backup JSON for an additional copy. GitHub sync runs automatically while connected.';
   }
   if (!canSaveHtml) {
     document.getElementById('enableHtmlSaveBtn').disabled = true;
