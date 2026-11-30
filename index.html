@@ -137,6 +137,7 @@
     font-size: 14px;
   }
   .search:focus { outline: 2px solid var(--text-primary); outline-offset: -1px; }
+  .action-owner-input { width: 120px; min-width: 0; }
   .select {
     padding: 8px 10px;
     border: 1px solid var(--border);
@@ -1957,7 +1958,7 @@
 
           const owner = document.createElement('input');
           owner.type = 'text';
-          owner.className = 'search';
+          owner.className = 'search action-owner-input';
           owner.dataset.field = 'actionOwner';
           owner.dataset.id = id;
           owner.setAttribute('list', 'actionOwnerOptions');
