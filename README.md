@@ -30,8 +30,8 @@ and JSON backups.
 
 The Jira browse URL is loaded from private `settings.json` on connection and
 cached in the browser for offline use. The tracker can also save a browser-only
-override. The URL is not published with the interface. HTML autosave remains
-available only when opening a local HTML file, never on the Pages site.
+override. The URL is not published with the interface. HTML file autosave is
+disabled; use GitHub sync and JSON backups to save changes.
 
 Completed, KIV and Cancelled tickets are hidden by default; use **Show done**
 to reveal them. The Action owner filter supports multiple owners and unassigned

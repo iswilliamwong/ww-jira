@@ -212,16 +212,6 @@
     color: var(--bg);
   }
   #resetFiltersBtn:hover { background: var(--danger); opacity: 0.85; }
-  #enableHtmlSaveBtn {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: var(--bg);
-  }
-  #enableHtmlSaveBtn[data-enabled="true"] {
-    background: var(--status-green);
-    border-color: var(--status-green);
-  }
-  #enableHtmlSaveBtn:hover { opacity: 0.85; }
 
   .table-wrap {
     border: 1px solid var(--border);
@@ -576,11 +566,9 @@
   <button class="btn" id="exportJsonBtn">Backup JSON</button>
   <button class="btn" id="importBtn">Import</button>
   </div>
-  <div class="toolbar-group" id="htmlSaveControls" role="group" aria-label="File and save">
-  <span class="toolbar-label">File &amp; save</span>
-  <button class="btn" id="enableHtmlSaveBtn">Enable HTML autosave</button>
-  <button class="btn hidden" id="chooseHtmlFileBtn">Choose HTML file</button>
-  <button class="btn" id="copyFolderPathBtn" title="Copy the folder of the HTML file open in this tab. The browser does not expose the selected autosave file's full path.">Copy folder path</button>
+  <div class="toolbar-group" id="htmlSaveControls" role="group" aria-label="HTML file">
+  <span class="toolbar-label">HTML file</span>
+  <button class="btn" id="copyFolderPathBtn" title="Copy the folder of the HTML file open in this tab.">Copy folder path</button>
   <button class="btn" id="toggleFolderPathBtn" aria-controls="folderPathPanel" aria-expanded="false">Show HTML folder</button>
   </div>
   <div class="toolbar-group" role="group" aria-label="GitHub sync">
@@ -608,7 +596,7 @@
 </div>
 
 <div class="save-status" id="htmlSaveStatus" role="status" aria-live="polite">
-  Select this HTML file once in Edge/Chrome. This browser remembers it and reconnects automatically while write permission remains granted.
+  Changes are backed up in this browser. GitHub sync runs automatically while connected.
 </div>
 
 <div class="filter-summary" role="status" aria-live="polite">
@@ -642,7 +630,7 @@
 </div>
 
 <div class="footer">
-  <span>HTML autosave writes ticket edits, imports and deletions into this file. View settings stay in this browser. The selected file is remembered; reconnect may require a permission click. Wait for "Saved to HTML" before closing.</span>
+  <span>Use Backup JSON for an additional copy. GitHub sync runs automatically while connected.</span>
   <span>Jira links use the browse URL saved in this browser.</span>
 </div>
 
@@ -724,24 +712,11 @@
   const STORAGE_KEY = 'jiraTrackerData_v3_2';
   const RECOVERY_KEY = STORAGE_KEY + '_recovery_' + location.pathname;
   const VIEW_KEY = STORAGE_KEY + '_view_v1_' + location.pathname;
-  const HTML_TEMPLATE = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-  let expectedEmbeddedState = document.getElementById('trackerState').textContent;
+  const expectedEmbeddedState = document.getElementById('trackerState').textContent;
   let stateSavedAt = '';
   let fileBaseSavedAt = '';
   let lastFocusedBeforeModal = null;
-  let fileHandle = null;
-  let rememberedFileHandle = null;
-  let rememberingFileError = '';
-  let fileConnecting = false;
-  let fileRestoring = false;
-  let automaticSaveBlocked = false;
-  let lastFileContents = '';
-  let fileDirty = false;
-  let fileWriting = false;
-  let fileSaveTimer = null;
   let viewSaveTimer = null;
-  let fileSaveError = '';
-  let fileNeedsReload = false;
   let browserBackupError = '';
   let browserBackupCurrent = false;
   let recoveryNeedsRepair = false;
@@ -915,7 +890,6 @@
         fileBaseSavedAt = embedded.savedAt;
       } catch (error) {
         console.error('Cannot read embedded tracker data:', error);
-        automaticSaveBlocked = true;
         loadMessages.push('Embedded HTML data could not be read: ' + error.message);
       }
     }
@@ -929,12 +903,11 @@
       console.error('Cannot read browser recovery data:', error);
       recovery = null;
       recoveryNeedsRepair = true;
-      automaticSaveBlocked = true;
       loadMessages.push('Browser recovery data could not be read: ' + error.message);
     }
     let useRecovery = !!(recovery && (!embedded || Date.parse(recovery.savedAt) > Date.parse(embedded.savedAt)));
     if (useRecovery && embedded && recovery.baseSavedAt !== embedded.savedAt) {
-      useRecovery = confirm('This HTML file and its browser backup have both changed.\n\nOK: restore the browser backup (it will replace file data when HTML autosave is enabled).\nCancel: keep the data in this HTML file.');
+      useRecovery = confirm('This HTML file and its browser backup have both changed.\n\nOK: restore the browser backup.\nCancel: keep the data in this HTML file.');
       loadMessages.push(useRecovery ? 'You chose to restore the browser backup.' : 'You chose to keep the HTML file data instead of the conflicting browser backup.');
     }
     let state = useRecovery ? recovery : embedded;
@@ -968,27 +941,21 @@
         }
         if (!state) {
           tickets = [];
-          automaticSaveBlocked = true;
-          loadMessages.push('Saved ticket data is invalid. No fallback ticket list was loaded, and HTML autosave is blocked to protect the original file. Export or repair the file before editing.');
+          loadMessages.push('Saved ticket data is invalid. No fallback ticket list was loaded. Export or repair the data before editing.');
         }
       }
       if (state) {
         actionOwners = collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? tickets : []);
-        automaticSaveBlocked = recoveryNeedsRepair;
         stateSavedAt = state.savedAt;
         localDataExists = useRecovery || tickets.length > 0;
         if (useRecovery) {
-          fileDirty = true;
-          loadMessages.push(location.protocol === 'file:' ?
-            'Recovered newer browser changes. Enable HTML autosave to write them into the file.' :
-            'Recovered browser changes. Connect to GitHub to compare and sync them.');
+          loadMessages.push('Recovered browser changes. Connect to GitHub to compare and sync them.');
         }
         return;
       }
     }
     tickets = [];
-    automaticSaveBlocked = true;
-    loadMessages.push('No valid ticket data or browser recovery copy was found. HTML autosave is blocked to protect this file.');
+    loadMessages.push('No valid ticket data or browser recovery copy was found.');
   }
 
   function loadViewState() {
@@ -1132,86 +1099,12 @@
   function setSaveStatus(message, state) {
     const status = document.getElementById('htmlSaveStatus');
     status.textContent = message;
-    status.dataset.state = rememberingFileError ? 'error' : state || '';
+    status.dataset.state = state || '';
   }
 
   function backupStatus() {
-    const backup = browserBackupError ? 'Browser backup failed: ' + browserBackupError :
+    return browserBackupError ? 'Browser backup failed: ' + browserBackupError :
       browserBackupCurrent ? 'Browser backup is current.' : 'Browser backup has not been updated in this session.';
-    return backup + (rememberingFileError ? ' File selection could not be remembered: ' + rememberingFileError + ' Select the file again after reopening.' : '');
-  }
-
-  async function storedFileHandle(operation, handle) {
-    const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('jiraTrackerFileAccess_v1', 1);
-      let blocked = false;
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore('handles');
-      };
-      request.onsuccess = () => {
-        if (blocked) {
-          request.result.close();
-        } else {
-          request.result.onversionchange = () => request.result.close();
-          resolve(request.result);
-        }
-      };
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => {
-        blocked = true;
-        reject(new Error('File-access storage is blocked by another tab. Close other tracker tabs and retry.'));
-      };
-    });
-    try {
-      return await new Promise((resolve, reject) => {
-        const transaction = database.transaction('handles', operation === 'get' ? 'readonly' : 'readwrite');
-        const store = transaction.objectStore('handles');
-        const request = operation === 'get' ? store.get(location.pathname) : store.put(handle, location.pathname);
-        transaction.oncomplete = () => resolve(request.result);
-        transaction.onerror = () => reject(transaction.error || request.error);
-        transaction.onabort = () => reject(transaction.error || new Error('Saving the remembered file was interrupted.'));
-      });
-    } finally {
-      database.close();
-    }
-  }
-
-  function updateHtmlSaveButtons() {
-    const button = document.getElementById('enableHtmlSaveBtn');
-    button.dataset.enabled = String(!!fileHandle && !fileNeedsReload);
-    button.disabled = !!fileHandle || fileNeedsReload || fileConnecting || fileRestoring;
-    button.textContent = fileNeedsReload ? 'Reload required for HTML autosave' :
-      fileConnecting || fileRestoring ? 'Connecting HTML autosave...' :
-      fileHandle ? 'HTML autosave enabled' :
-      rememberedFileHandle ? 'Reconnect HTML autosave' : 'Enable HTML autosave';
-    const chooseButton = document.getElementById('chooseHtmlFileBtn');
-    chooseButton.classList.toggle('hidden', !rememberedFileHandle || !!fileHandle);
-    chooseButton.disabled = fileNeedsReload || fileConnecting || fileRestoring;
-  }
-
-  async function restoreRememberedFile() {
-    const status = document.getElementById('htmlSaveStatus');
-    const initialMessage = status.textContent;
-    const initialState = status.dataset.state;
-    fileRestoring = true;
-    updateHtmlSaveButtons();
-    try {
-      rememberedFileHandle = await storedFileHandle('get');
-      if (!rememberedFileHandle) {
-        setSaveStatus(initialMessage, initialState);
-      } else if (automaticSaveBlocked) {
-        setSaveStatus(initialMessage + ' Automatic reconnection is paused. Check your data, then click Reconnect HTML autosave.', 'error');
-      } else {
-        await enableHtmlSave({ automatic: true });
-      }
-    } catch (error) {
-      console.error('Cannot restore the remembered HTML file:', error);
-      rememberingFileError = error.message;
-      setSaveStatus(initialMessage + ' Cannot restore the remembered file: ' + error.message + ' Select the HTML file to reconnect.', 'error');
-    } finally {
-      fileRestoring = false;
-      updateHtmlSaveButtons();
-    }
   }
 
   function writeBrowserBackup() {
@@ -1236,19 +1129,9 @@
     stateSavedAt = new Date(Math.max(Date.now(), (Date.parse(stateSavedAt) || 0) + 1)).toISOString();
     localDataExists = true;
     writeBrowserBackup();
-    fileDirty = true;
     scheduleGithubSync();
     updateGithubStatus();
-    if (fileHandle) {
-      setSaveStatus('HTML changes pending. ' + backupStatus(), browserBackupError ? 'error' : '');
-      clearTimeout(fileSaveTimer);
-      fileSaveTimer = setTimeout(flushHtmlSave, 400);
-    } else if (location.protocol !== 'file:') {
-      setSaveStatus('Changes are backed up in this browser. GitHub sync runs automatically while connected. ' + backupStatus(), browserBackupError ? 'error' : '');
-    } else {
-      setSaveStatus((fileSaveError || 'Changes are NOT written to HTML. Enable HTML autosave.') + ' ' + backupStatus(),
-        fileSaveError || browserBackupError ? 'error' : '');
-    }
+    setSaveStatus(backupStatus() + ' GitHub sync runs automatically while connected.', browserBackupError ? 'error' : '');
   }
 
   function saveData() {
@@ -1389,7 +1272,6 @@
       actionOwners = remote.owners;
       stateSavedAt = remote.state.savedAt;
       localDataExists = true;
-      automaticSaveBlocked = false;
       writeBrowserBackup();
       if (browserBackupError) throw new Error('GitHub data loaded, but browser backup failed: ' + browserBackupError);
       refreshFilterResults();
@@ -1522,132 +1404,6 @@
 
   function saveCollapsed() {
     saveViewState();
-  }
-
-  function serializeHtml(stateText) {
-    const documentCopy = new DOMParser().parseFromString(HTML_TEMPLATE, 'text/html');
-    documentCopy.getElementById('trackerState').textContent = stateText.replace(/</g, '\\u003c');
-    return '<!DOCTYPE html>\n' + documentCopy.documentElement.outerHTML;
-  }
-
-  async function flushHtmlSave() {
-    clearTimeout(fileSaveTimer);
-    if (fileWriting || !fileHandle || !fileDirty) return;
-    fileWriting = true;
-    try {
-      while (fileDirty) {
-        const stateText = JSON.stringify(snapshot());
-        const html = serializeHtml(stateText);
-        fileDirty = false;
-        setSaveStatus('Saving HTML... ' + backupStatus(), browserBackupError ? 'error' : '');
-        const currentFile = await fileHandle.getFile();
-        if (await currentFile.text() !== lastFileContents) {
-          fileNeedsReload = true;
-          throw new Error('The HTML file changed outside this tracker. Reload it before reconnecting to avoid overwriting those changes.');
-        }
-        const writable = await fileHandle.createWritable();
-        try {
-          await writable.write(html);
-          await writable.close();
-        } catch (error) {
-          try {
-            await writable.abort();
-          } catch (abortError) {
-            console.error('Could not abort the failed HTML write:', abortError);
-          }
-          throw error;
-        }
-        lastFileContents = html;
-        expectedEmbeddedState = stateText.replace(/</g, '\\u003c');
-        fileBaseSavedAt = JSON.parse(stateText).savedAt;
-        writeBrowserBackup();
-      }
-      fileSaveError = '';
-      setSaveStatus('Saved to HTML: ' + fileHandle.name + '. ' + backupStatus(), browserBackupError ? 'error' : 'saved');
-    } catch (error) {
-      console.error('HTML autosave failed:', error);
-      fileDirty = true;
-      fileHandle = null;
-      fileSaveError = 'HTML autosave failed: ' + error.message;
-      updateHtmlSaveButtons();
-      setSaveStatus(fileSaveError + ' ' + backupStatus(), 'error');
-      showToast('HTML was not saved. See the save status.');
-    } finally {
-      fileWriting = false;
-    }
-  }
-
-  async function enableHtmlSave({ automatic = false, chooseNew = false } = {}) {
-    if (automaticSaveBlocked) {
-      setSaveStatus('HTML autosave is blocked because the saved ticket data could not be validated. Repair or restore the data before saving.', 'error');
-      return;
-    }
-    if (fileNeedsReload) {
-      setSaveStatus(fileSaveError + ' ' + backupStatus(), 'error');
-      return;
-    }
-    if (fileConnecting || fileHandle) return;
-    fileConnecting = true;
-    updateHtmlSaveButtons();
-    try {
-      let handle = chooseNew ? null : rememberedFileHandle;
-      if (!handle) {
-        if (automatic) return;
-        const handles = await window.showOpenFilePicker({
-          multiple: false,
-          types: [{ description: 'This Jira Tracker HTML file', accept: { 'text/html': ['.html', '.htm'] } }]
-        });
-        handle = handles[0];
-      }
-      const permission = automatic ? await handle.queryPermission({ mode: 'readwrite' }) :
-        await handle.requestPermission({ mode: 'readwrite' });
-      if (automatic && permission !== 'granted') {
-        setSaveStatus('Remembered file: ' + handle.name + '. Click Reconnect HTML autosave to allow writing; selecting the file again is not normally needed.');
-        return;
-      }
-      if (permission !== 'granted') {
-        throw new Error('Write permission was not granted. Allow writing to enable HTML autosave.');
-      }
-      if (location.protocol === 'file:' && handle.name !== decodeURIComponent(location.pathname.split('/').pop())) {
-        throw new Error('Select the HTML file currently open in this tab.');
-      }
-      const contents = await (await handle.getFile()).text();
-      const selected = new DOMParser().parseFromString(contents, 'text/html');
-      if (!selected.getElementById('trackerScript') || !selected.getElementById('trackerState') ||
-          selected.getElementById('trackerScript').textContent !== document.getElementById('trackerScript').textContent ||
-          selected.getElementById('trackerState').textContent !== expectedEmbeddedState) {
-        throw new Error('The selected file does not match the open tracker. Open the latest file and try again.');
-      }
-      fileHandle = handle;
-      rememberedFileHandle = handle;
-      lastFileContents = contents;
-      fileSaveError = '';
-      try {
-        await storedFileHandle('put', handle);
-        rememberingFileError = '';
-      } catch (error) {
-        console.error('Cannot remember the selected HTML file:', error);
-        rememberingFileError = error.message;
-      }
-      if (fileDirty || !expectedEmbeddedState.trim()) {
-        persistState();
-        await flushHtmlSave();
-      } else {
-        setSaveStatus('HTML autosave enabled: ' + handle.name + '. Future changes will be saved into this file. ' + backupStatus(), 'saved');
-      }
-    } catch (error) {
-      if (error.name === 'AbortError') {
-        setSaveStatus('No file selected. HTML autosave is off. ' + (stateSavedAt ? backupStatus() : 'Existing data is unchanged.'));
-      } else {
-        console.error('Cannot enable HTML autosave:', error);
-        fileSaveError = 'Cannot enable HTML autosave: ' + error.message;
-        setSaveStatus(fileSaveError + (stateSavedAt ? ' ' + backupStatus() : ''), 'error');
-        showToast('HTML autosave is off. See the save status.');
-      }
-    } finally {
-      fileConnecting = false;
-      updateHtmlSaveButtons();
-    }
   }
 
   function updateLastUpdated() {
@@ -2235,7 +1991,7 @@
         throw new Error('Clipboard access is unavailable in this browser.');
       }
       await navigator.clipboard.writeText(input.value);
-      message.textContent = 'Copied. Paste into the File Explorer address bar and press Enter. This is the open HTML folder, not a separately selected autosave destination.';
+      message.textContent = 'Copied. Paste into the File Explorer address bar and press Enter.';
       showToast('Folder path copied');
     } catch (error) {
       console.error('Cannot copy the folder path:', error);
@@ -2683,21 +2439,17 @@
   document.getElementById('exportFilteredBtn').addEventListener('click', () => exportMarkdown(true));
   document.getElementById('copyFilteredIdsBtn').addEventListener('click', copyFilteredIds);
   document.getElementById('exportJsonBtn').addEventListener('click', exportJSON);
-  document.getElementById('enableHtmlSaveBtn').addEventListener('click', () => enableHtmlSave());
-  document.getElementById('chooseHtmlFileBtn').addEventListener('click', () => enableHtmlSave({ chooseNew: true }));
   document.getElementById('copyFolderPathBtn').addEventListener('click', copyFolderPath);
   document.getElementById('toggleFolderPathBtn').addEventListener('click', toggleFolderPath);
 
   window.addEventListener('beforeunload', (event) => {
-    if (location.protocol === 'file:' ? (fileDirty || fileWriting) :
-        (localDataExists && (syncedTickets === null || syncContent() !== syncedTickets))) {
+    if (localDataExists && (syncedTickets === null || syncContent() !== syncedTickets)) {
       event.preventDefault();
       event.returnValue = '';
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushHtmlSave();
-    else updateReviewColors();
+    if (document.visibilityState !== 'hidden') updateReviewColors();
   });
   setInterval(updateReviewColors, 60000);
 
@@ -2858,20 +2610,12 @@
   document.getElementById('hideDoneBtn').textContent = hideDone ? 'Show done' : 'Hide done';
   updateWithoutEddButton();
   updateLastUpdateRange(false);
-  const canSaveHtml = location.protocol === 'file:' && window.isSecureContext && typeof window.showOpenFilePicker === 'function';
   if (location.protocol !== 'file:') {
     document.getElementById('htmlSaveControls').classList.add('hidden');
-    document.getElementById('htmlSaveStatus').textContent = 'Changes are backed up in this browser. GitHub sync runs automatically while connected.';
-    document.querySelector('.footer span').textContent = 'Use Backup JSON for an additional copy. GitHub sync runs automatically while connected.';
-  }
-  if (!canSaveHtml) {
-    document.getElementById('enableHtmlSaveBtn').disabled = true;
-    if (location.protocol === 'file:') setSaveStatus('HTML autosave is unavailable here. Open this file in desktop Edge/Chrome. Changes can still be backed up in this browser.', 'error');
   }
   if (loadMessages.length) {
-    setSaveStatus(loadMessages.join(' ') + (canSaveHtml ? '' : ' HTML autosave is unavailable here.'), 'error');
+    setSaveStatus(loadMessages.join(' '), 'error');
   }
-  if (canSaveHtml) restoreRememberedFile();
   if (rememberedToken) connectGithub(rememberedToken);
 })();
 </script></body></html>
