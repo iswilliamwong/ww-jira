@@ -577,6 +577,9 @@
   <label><input id="rememberGithub" type="checkbox"> Remember token on this browser</label>
   <button class="btn" id="connectGithub">Connect &amp; load</button>
   <button class="btn" id="syncGithub" disabled>Sync to GitHub</button>
+  <button class="btn" id="checkGithubUpdates" disabled>Check for updates</button>
+  <button class="btn hidden" id="loadGithubUpdates">Load GitHub updates</button>
+  <button class="btn btn-danger" id="resetBrowserData">Reset browser data &amp; reload</button>
   <button class="btn" id="disconnectGithub">Disconnect</button>
   <button class="btn hidden" id="exportConflictBackup">Download local recovery</button>
   <span class="toolbar-hint">Fine-grained token: private ww-jira-data, Contents read/write. Remember only on a trusted device.</span>
@@ -732,6 +735,10 @@
   let githubBusy = false;
   let githubSyncTimer = null;
   let githubAutoPaused = false;
+  let githubRemoteChanged = false;
+  let githubCheckPending = false;
+  let githubCheckError = '';
+  let lastGithubSyncAt = '';
   let syncError = '';
   let localDataExists = false;
   const loadMessages = [];
@@ -1107,6 +1114,17 @@
       browserBackupCurrent ? 'Browser backup is current.' : 'Browser backup has not been updated in this session.';
   }
 
+  function clearRecoveredConnectNotice() {
+    const notice = 'Recovered browser changes. Connect to GitHub to compare and sync them.';
+    const index = loadMessages.indexOf(notice);
+    if (index < 0) return;
+    const previousMessage = loadMessages.join(' ');
+    loadMessages.splice(index, 1);
+    if (document.getElementById('htmlSaveStatus').textContent === previousMessage) {
+      setSaveStatus(loadMessages.length ? loadMessages.join(' ') : backupStatus(), loadMessages.length ? 'error' : 'saved');
+    }
+  }
+
   function writeBrowserBackup() {
     if (recoveryNeedsRepair) {
       browserBackupError = 'Existing browser recovery data could not be validated; it was not overwritten.';
@@ -1142,10 +1160,15 @@
   function updateGithubStatus() {
     const dirty = syncedTickets === null || syncContent() !== syncedTickets;
     const status = document.getElementById('githubStatus');
-    if (syncError || githubBusy || (githubToken && githubSha)) {
-      status.textContent = syncError || (githubBusy ? 'Contacting GitHub...' :
-        'Connected; automatic sync is on. ' +
-        (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.'));
+    if (syncError || githubCheckError || githubBusy || (githubToken && githubSha)) {
+      const state = githubCheckError && !githubRemoteChanged ?
+        'GitHub status unknown.' + (dirty ? ' Local changes unsynced.' : '') :
+        githubRemoteChanged ?
+        'GitHub has newer version.' + (dirty ? ' Local changes unsynced; conflict. Nothing was overwritten.' : ' Load GitHub updates to see it.') :
+        'Connected; ' + (githubAutoPaused || githubCheckError ? 'automatic sync paused. ' : 'automatic sync is on. ') +
+        (dirty ? 'Local changes unsynced.' : 'Synced. Browser data matches the last GitHub sync.');
+      status.textContent = githubBusy ? 'Contacting GitHub...' :
+        [syncError, githubCheckError, githubToken && githubSha ? state : ''].filter(Boolean).join(' ');
     } else {
       const disconnected = document.createElement('strong');
       disconnected.className = 'github-disconnected';
@@ -1153,23 +1176,32 @@
       status.replaceChildren(disconnected, document.createTextNode(' ' +
         (dirty ? 'Changes are unsynced.' : 'Browser data matches the last GitHub sync.')));
     }
-    status.dataset.state = syncError ? 'error' : dirty ? '' : 'saved';
+    if (lastGithubSyncAt) status.append(document.createTextNode(' Last successful sync: ' + new Date(lastGithubSyncAt).toLocaleString() + '.'));
+    status.dataset.state = syncError || githubCheckError || githubRemoteChanged ? 'error' : dirty ? '' : 'saved';
     document.getElementById('connectGithub').disabled = githubBusy;
     document.getElementById('rememberGithub').disabled = githubBusy;
-    document.getElementById('syncGithub').disabled = githubBusy || !githubToken || !githubSha || !dirty;
+    document.getElementById('syncGithub').disabled = githubBusy || !githubToken || !githubSha || !dirty || githubRemoteChanged;
+    document.getElementById('checkGithubUpdates').disabled = githubBusy || !githubToken || !githubSha;
+    document.getElementById('resetBrowserData').disabled = githubBusy;
+    const loadUpdates = document.getElementById('loadGithubUpdates');
+    loadUpdates.classList.toggle('hidden', !githubRemoteChanged || !githubToken || !githubSha);
+    loadUpdates.disabled = githubBusy;
     document.getElementById('disconnectGithub').disabled = githubBusy;
   }
 
   function rememberSync(sha, serializedTickets) {
-    localStorage.setItem(SYNC_KEY, JSON.stringify({ sha, tickets: serializedTickets }));
+    const lastSyncedAt = new Date().toISOString();
+    localStorage.setItem(SYNC_KEY, JSON.stringify({ sha, tickets: serializedTickets, lastSyncedAt }));
     githubSha = sha;
     syncedTickets = serializedTickets;
+    lastGithubSyncAt = lastSyncedAt;
+    githubRemoteChanged = false;
   }
 
   function scheduleGithubSync() {
     clearTimeout(githubSyncTimer);
     githubSyncTimer = null;
-    if (!githubToken || !githubSha || githubAutoPaused || githubBusy ||
+    if (!githubToken || !githubSha || githubAutoPaused || githubCheckError || githubRemoteChanged || githubBusy ||
         syncContent() === syncedTickets) return;
     githubSyncTimer = setTimeout(syncGithub, 3000);
   }
@@ -1215,6 +1247,45 @@
       owners: collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? remoteTickets : []) };
   }
 
+  function finishGithubOperation() {
+    githubBusy = false;
+    if (githubCheckPending && githubToken && githubSha) {
+      githubCheckPending = false;
+      checkGithubUpdates();
+      return;
+    }
+    githubCheckPending = false;
+    scheduleGithubSync();
+    updateGithubStatus();
+  }
+
+  async function checkGithubUpdates() {
+    if (!githubToken) return;
+    if (githubBusy) {
+      githubCheckPending = true;
+      return;
+    }
+    if (!githubSha) return;
+    clearTimeout(githubSyncTimer);
+    githubSyncTimer = null;
+    githubBusy = true;
+    updateGithubStatus();
+    try {
+      const remote = await fetchGithubState();
+      githubRemoteChanged = remote.sha !== githubSha;
+      githubCheckError = '';
+      if (!githubRemoteChanged && (syncError.includes('GitHub has newer version') || syncError.includes('HTTP 409'))) {
+        syncError = 'Previous sync paused; retry Sync to GitHub.';
+      }
+    } catch (error) {
+      githubCheckError = 'Could not check for GitHub updates; automatic sync paused: ' + error.message;
+    } finally {
+      finishGithubOperation();
+    }
+  }
+  document.getElementById('checkGithubUpdates').addEventListener('click', checkGithubUpdates);
+  document.getElementById('loadGithubUpdates').addEventListener('click', () => connectGithub(githubToken));
+
   async function loadGithubJiraSettings() {
     const status = document.getElementById('jiraLinkStatus');
     try {
@@ -1251,6 +1322,8 @@
     githubSha = '';
     githubBusy = true;
     githubAutoPaused = false;
+    githubRemoteChanged = false;
+    githubCheckError = '';
     syncError = '';
     updateGithubStatus();
     try {
@@ -1267,13 +1340,14 @@
         localStorage.setItem(SYNC_KEY + '_conflict_backup_' + new Date().toISOString(), JSON.stringify(snapshot()));
         updateConflictBackupButton();
       }
-      rememberSync(remote.sha, remoteTickets);
       tickets = remote.tickets;
       actionOwners = remote.owners;
       stateSavedAt = remote.state.savedAt;
       localDataExists = true;
       writeBrowserBackup();
       if (browserBackupError) throw new Error('GitHub data loaded, but browser backup failed: ' + browserBackupError);
+      rememberSync(remote.sha, remoteTickets);
+      clearRecoveredConnectNotice();
       refreshFilterResults();
       updateLastUpdated();
       render();
@@ -1289,8 +1363,7 @@
       githubSha = '';
       syncError = 'Could not connect: ' + error.message;
     } finally {
-      githubBusy = false;
-      updateGithubStatus();
+      finishGithubOperation();
     }
   }
   document.getElementById('connectGithub').addEventListener('click', () => {
@@ -1317,15 +1390,17 @@
   async function syncGithub() {
     clearTimeout(githubSyncTimer);
     githubSyncTimer = null;
-    if (!githubToken || !githubSha || githubBusy) return;
+    if (!githubToken || !githubSha || githubBusy || githubRemoteChanged) return;
     githubBusy = true;
     githubAutoPaused = false;
     syncError = '';
+    githubCheckError = '';
     updateGithubStatus();
     try {
       const remote = await fetchGithubState();
       if (remote.sha !== githubSha) {
-        throw new Error('GitHub data changed since it was loaded. Nothing was overwritten. Export a backup and reconnect to reconcile.');
+        githubRemoteChanged = true;
+        throw new Error('GitHub has newer version; local changes unsynced. GitHub data changed since it was loaded. Nothing was overwritten. Load GitHub updates to reconcile.');
       }
       const stateText = JSON.stringify(snapshot());
       const sentTickets = syncContent();
@@ -1342,11 +1417,10 @@
     } catch (error) {
       githubAutoPaused = true;
       syncError = 'Sync failed; automatic sync paused: ' + error.message;
-      if (syncError.includes('changed since') || syncError.includes('HTTP 409') || syncError.includes('HTTP 422')) githubSha = '';
+      if (syncError.includes('HTTP 409')) githubRemoteChanged = true;
+      if (syncError.includes('HTTP 422')) githubSha = '';
     } finally {
-      githubBusy = false;
-      scheduleGithubSync();
-      updateGithubStatus();
+      finishGithubOperation();
     }
   }
   document.getElementById('syncGithub').addEventListener('click', syncGithub);
@@ -1356,6 +1430,9 @@
     githubSyncTimer = null;
     githubToken = '';
     githubSha = '';
+    githubRemoteChanged = false;
+    githubCheckPending = false;
+    githubCheckError = '';
     document.getElementById('githubToken').value = '';
     syncError = '';
     try {
@@ -1366,6 +1443,94 @@
     }
     updateGithubStatus();
   });
+
+  async function resetBrowserData() {
+    if (githubBusy) return;
+    const previousToken = githubToken;
+    const token = githubToken || document.getElementById('githubToken').value.trim();
+    if (!token) {
+      syncError = 'Enter a GitHub token before resetting browser data.';
+      updateGithubStatus();
+      return;
+    }
+    clearTimeout(githubSyncTimer);
+    githubSyncTimer = null;
+    githubToken = token;
+    githubBusy = true;
+    updateGithubStatus();
+    try {
+      const remote = await fetchGithubState();
+      const keys = [RECOVERY_KEY, STORAGE_KEY, SYNC_KEY, ...updateConflictBackupButton()];
+      const previous = keys.map(key => [key, localStorage.getItem(key)]);
+      const dirty = localDataExists && (syncedTickets === null || syncContent() !== syncedTickets);
+      const warning = dirty || keys.length > 3 || recoveryNeedsRepair ?
+        'Unsynced edits or recovery copies will be permanently deleted. Use Backup JSON first if you need to keep them.\n\n' : '';
+      if (!confirm(warning + 'Replace this browser’s tracker data with the latest GitHub data? Other browser settings and the saved token will be kept.')) {
+        githubToken = previousToken;
+        return;
+      }
+      const remoteTickets = syncContent(remote.tickets, remote.owners);
+      const lastSyncedAt = new Date().toISOString();
+      try {
+        localStorage.setItem(RECOVERY_KEY, JSON.stringify({
+          version: 1, savedAt: remote.state.savedAt, tickets: remote.tickets,
+          actionOwners: remote.owners, baseSavedAt: fileBaseSavedAt
+        }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.tickets));
+        localStorage.setItem(SYNC_KEY, JSON.stringify({ sha: remote.sha, tickets: remoteTickets, lastSyncedAt }));
+        keys.slice(3).forEach(key => localStorage.removeItem(key));
+      } catch (error) {
+        let rollbackError = '';
+        previous.forEach(([key, value]) => {
+          try {
+            if (value === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, value);
+          } catch (restoreError) {
+            rollbackError = restoreError.message;
+          }
+        });
+        throw new Error('Browser data could not be replaced: ' + error.message +
+          (rollbackError ? ' Restoring browser storage also failed: ' + rollbackError + '. Export the current data as JSON.' : ' Previous browser data was restored.'));
+      }
+      tickets = remote.tickets;
+      actionOwners = remote.owners;
+      stateSavedAt = remote.state.savedAt;
+      localDataExists = true;
+      syncedTickets = remoteTickets;
+      githubSha = remote.sha;
+      lastGithubSyncAt = lastSyncedAt;
+      githubRemoteChanged = false;
+      githubAutoPaused = false;
+      githubCheckError = '';
+      syncError = '';
+      recoveryNeedsRepair = false;
+      browserBackupError = '';
+      browserBackupCurrent = true;
+      clearRecoveredConnectNotice();
+      for (let i = loadMessages.length - 1; i >= 0; i--) {
+        if (loadMessages[i].startsWith('Browser recovery data could not be read:') ||
+            loadMessages[i].startsWith('Saved ticket data is invalid.') ||
+            loadMessages[i].startsWith('No valid ticket data or browser recovery copy was found.')) {
+          loadMessages.splice(i, 1);
+        }
+      }
+      document.getElementById('githubToken').value = '';
+      updateConflictBackupButton();
+      refreshFilterResults();
+      updateLastUpdated();
+      render();
+      setSaveStatus(loadMessages.length ? loadMessages.join(' ') :
+        backupStatus() + ' GitHub sync runs automatically while connected.', loadMessages.length ? 'error' : 'saved');
+      await loadGithubJiraSettings();
+    } catch (error) {
+      githubToken = previousToken;
+      githubAutoPaused = true;
+      syncError = 'Could not reset browser data: ' + error.message;
+    } finally {
+      finishGithubOperation();
+    }
+  }
+  document.getElementById('resetBrowserData').addEventListener('click', resetBrowserData);
 
   function updateConflictBackupButton() {
     const keys = Object.keys(localStorage).filter(key => key.startsWith(SYNC_KEY + '_conflict_backup_')).sort();
@@ -2449,7 +2614,10 @@
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'hidden') updateReviewColors();
+    if (document.visibilityState !== 'hidden') {
+      updateReviewColors();
+      checkGithubUpdates();
+    }
   });
   setInterval(updateReviewColors, 60000);
 
@@ -2587,6 +2755,7 @@
     if (savedSync && typeof savedSync.tickets === 'string') {
       const previous = JSON.parse(savedSync.tickets);
       syncedTickets = Array.isArray(previous) ? syncContent(previous, collectActionOwners([], previous)) : savedSync.tickets;
+      if (typeof savedSync.lastSyncedAt === 'string' && Number.isFinite(Date.parse(savedSync.lastSyncedAt))) lastGithubSyncAt = savedSync.lastSyncedAt;
     }
     const localJiraBase = localStorage.getItem(JIRA_URL_KEY);
     baseUrl = localJiraBase === null ? (localStorage.getItem(JIRA_DEFAULT_KEY) || '') : localJiraBase;
