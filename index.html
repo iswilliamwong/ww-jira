@@ -159,6 +159,7 @@
   }
   .multi-options label { display: flex; gap: 8px; align-items: center; padding: 5px; white-space: nowrap; cursor: pointer; }
   .multi-options label:hover { background: var(--surface); }
+  .owner-list-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
   .multi-options label.prefix-highlight-blue { background: #dbeafe; color: #174ea6; }
   .multi-options label.prefix-highlight-orange { background: #ffedd5; color: #9a3412; }
   @media (prefers-color-scheme: dark) {
@@ -555,6 +556,15 @@
   <span class="toolbar-label">View</span>
   <button class="btn" id="expandAll">Expand all</button>
   <button class="btn" id="collapseAll">Collapse all</button>
+  <details class="multi-filter" id="ownerManager">
+    <summary class="select">Action owners</summary>
+    <div class="multi-options">
+      <label for="ownerName">Add action owner</label>
+      <input class="search" id="ownerName" type="text" autocomplete="off">
+      <button class="btn" id="addOwner" type="button">Add</button>
+      <div id="ownerList"></div>
+    </div>
+  </details>
   </div>
   <div class="toolbar-group" role="group" aria-label="Ticket data">
   <span class="toolbar-label">Ticket data</span>
@@ -586,6 +596,7 @@
   <label for="jiraBase">Jira browse URL</label>
   <input class="search" id="jiraBase" type="url" placeholder="https://your-jira.example/browse/">
   <button class="btn" id="saveJiraBase">Save URL</button>
+  <span class="filter-error" id="jiraLinkStatus" role="status" aria-live="polite"></span>
   </div>
 </div>
 <div class="save-status" id="githubStatus" role="status" aria-live="polite"><strong class="github-disconnected">Not connected.</strong> Changes are unsynced.</div>
@@ -737,7 +748,9 @@
   const SYNC_KEY = STORAGE_KEY + '_github_sync_v1_' + location.pathname;
   const TOKEN_KEY = STORAGE_KEY + '_github_token_v1_' + location.pathname;
   const JIRA_URL_KEY = STORAGE_KEY + '_jira_url_v1_' + location.pathname;
+  const JIRA_DEFAULT_KEY = STORAGE_KEY + '_jira_default_v1_' + location.pathname;
   const GITHUB_URL = 'https://api.github.com/repos/iswilliamwong/ww-jira-data/contents/tickets.json';
+  const SETTINGS_URL = 'https://api.github.com/repos/iswilliamwong/ww-jira-data/contents/settings.json';
   let githubToken = '';
   let githubSha = '';
   let syncedTickets = null;
@@ -959,7 +972,7 @@
         }
       }
       if (state) {
-        actionOwners = collectActionOwners(state.actionOwners || [], tickets);
+        actionOwners = collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? tickets : []);
         automaticSaveBlocked = recoveryNeedsRepair;
         stateSavedAt = state.savedAt;
         localDataExists = useRecovery || tickets.length > 0;
@@ -1035,7 +1048,52 @@
       option.value = name;
       return option;
     }));
+    const manager = document.getElementById('ownerList');
+    manager.replaceChildren(...actionOwners.map(name => {
+      const row = document.createElement('div');
+      row.className = 'owner-list-row';
+      const label = document.createElement('span');
+      label.textContent = name;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', 'Remove action owner ' + name);
+      remove.addEventListener('click', event => {
+        event.stopPropagation();
+        actionOwners = actionOwners.filter(owner => owner !== name);
+        saveData();
+        renderActionOwners();
+      });
+      row.append(label, remove);
+      return row;
+    }));
   }
+
+  function addActionOwner() {
+    const input = document.getElementById('ownerName');
+    const name = input.value.trim();
+    if (!name) {
+      showToast('Enter an action owner');
+      return;
+    }
+    const next = collectActionOwners(actionOwners, [{ actionOwner: name }]);
+    if (next.length === actionOwners.length) {
+      showToast('Action owner already exists');
+      return;
+    }
+    actionOwners = next;
+    input.value = '';
+    saveData();
+    renderActionOwners();
+  }
+  document.getElementById('addOwner').addEventListener('click', addActionOwner);
+  document.getElementById('ownerName').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addActionOwner();
+    }
+  });
 
   function syncContent(ticketList = tickets, owners = actionOwners) {
     return JSON.stringify({ tickets: ticketList, actionOwners: owners });
@@ -1218,8 +1276,8 @@
     githubSyncTimer = setTimeout(syncGithub, 3000);
   }
 
-  async function githubRequest(method, body) {
-    const response = await fetch(GITHUB_URL, {
+  async function githubRequest(method, body, url = GITHUB_URL) {
+    const response = await fetch(url, {
       method,
       cache: 'no-store',
       headers: {
@@ -1234,15 +1292,49 @@
     return response.json();
   }
 
-  async function fetchGithubState() {
-    const file = await githubRequest('GET');
+  function decodeGithubFile(file) {
     if (!file.sha || file.encoding !== 'base64' || typeof file.content !== 'string') {
       throw new Error('GitHub returned an invalid data file.');
     }
     const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, '')), c => c.charCodeAt(0));
-    const state = readSnapshot(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+
+  function normalizeJiraBase(value) {
+    if (!value) return '';
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+      throw new Error('Use an HTTPS browse URL without credentials, query or fragment.');
+    }
+    return url.href.endsWith('/') ? url.href : url.href + '/';
+  }
+
+  async function fetchGithubState() {
+    const file = await githubRequest('GET');
+    const state = readSnapshot(decodeGithubFile(file));
     const remoteTickets = normalizeTickets(state.tickets);
-    return { sha: file.sha, state, tickets: remoteTickets, owners: collectActionOwners(state.actionOwners || [], remoteTickets) };
+    return { sha: file.sha, state, tickets: remoteTickets,
+      owners: collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? remoteTickets : []) };
+  }
+
+  async function loadGithubJiraSettings() {
+    const status = document.getElementById('jiraLinkStatus');
+    try {
+      const file = await githubRequest('GET', undefined, SETTINGS_URL);
+      const settings = JSON.parse(decodeGithubFile(file));
+      if (!settings || typeof settings.jiraBrowseUrl !== 'string' || !settings.jiraBrowseUrl.trim()) {
+        throw new Error('The private Jira browse URL is missing or invalid.');
+      }
+      const remoteBase = normalizeJiraBase(settings.jiraBrowseUrl.trim());
+      localStorage.setItem(JIRA_DEFAULT_KEY, remoteBase);
+      if (localStorage.getItem(JIRA_URL_KEY) === null) {
+        baseUrl = remoteBase;
+        document.getElementById('jiraBase').value = baseUrl;
+      }
+      status.textContent = '';
+    } catch (error) {
+      status.textContent = 'Could not load private Jira link settings: ' + error.message;
+    }
   }
 
   async function connectGithub(token) {
@@ -1265,6 +1357,7 @@
     updateGithubStatus();
     try {
       const remote = await fetchGithubState();
+      await loadGithubJiraSettings();
       const local = syncContent();
       const remoteTickets = syncContent(remote.tickets, remote.owners);
       if (localDataExists && local !== remoteTickets && local !== syncedTickets) {
@@ -1403,13 +1496,7 @@
   document.getElementById('saveJiraBase').addEventListener('click', () => {
     const value = document.getElementById('jiraBase').value.trim();
     try {
-      if (value) {
-        const url = new URL(value);
-        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Use an HTTPS browse URL without credentials, query or fragment.');
-        baseUrl = url.href.endsWith('/') ? url.href : url.href + '/';
-      } else {
-        baseUrl = '';
-      }
+      baseUrl = normalizeJiraBase(value);
       localStorage.setItem(JIRA_URL_KEY, baseUrl);
       render();
       showToast('Jira browse URL saved in this browser');
@@ -2030,7 +2117,7 @@
           t[field] = value;
           if (field === 'actionOwner') {
             el.value = value;
-            actionOwners = collectActionOwners(actionOwners, tickets);
+            actionOwners = collectActionOwners(actionOwners, [{ actionOwner: value }]);
             renderActionOwners();
           }
 
@@ -2278,7 +2365,7 @@
     return ticket;
   }
 
-  function mergeImportedTickets(importedTickets, importedOwners = []) {
+  function mergeImportedTickets(importedTickets, importedOwners = [], collectImportedOwners = true) {
     const nextTickets = tickets.map(ticket => ({ ...ticket }));
     const indexById = new Map(nextTickets.map((ticket, index) => [ticketId(ticket), index]));
     let added = 0;
@@ -2313,7 +2400,7 @@
     });
     tickets = nextTickets;
     const previousOwners = JSON.stringify(actionOwners);
-    actionOwners = collectActionOwners(actionOwners.concat(importedOwners), tickets);
+    actionOwners = collectActionOwners(actionOwners.concat(importedOwners), collectImportedOwners ? importedTickets : []);
     if (added || updated || previousOwners !== JSON.stringify(actionOwners)) saveData();
     showToast('Imported: ' + added + ' added, ' + updated + ' updated');
   }
@@ -2332,7 +2419,7 @@
           throw new Error('Ticket ' + (index + 1) + ': ' + error.message);
         }
       });
-      mergeImportedTickets(importedTickets, data.actionOwners || []);
+      mergeImportedTickets(importedTickets, data.actionOwners || [], data.actionOwners === undefined);
       return true;
     } catch (error) {
       console.error('JSON import failed:', error);
@@ -2640,7 +2727,7 @@
       actionOwner: document.getElementById('newActionOwner').value.trim(),
       remarks: document.getElementById('newRemarks').value.trim()
     });
-    actionOwners = collectActionOwners(actionOwners, tickets);
+    actionOwners = collectActionOwners(actionOwners, [tickets[tickets.length - 1]]);
     saveData();
     closeModal(document.getElementById('addModal'));
     showToast(prefix + '-' + num + ' added');
@@ -2724,7 +2811,8 @@
       const previous = JSON.parse(savedSync.tickets);
       syncedTickets = Array.isArray(previous) ? syncContent(previous, collectActionOwners([], previous)) : savedSync.tickets;
     }
-    baseUrl = localStorage.getItem(JIRA_URL_KEY) || '';
+    const localJiraBase = localStorage.getItem(JIRA_URL_KEY);
+    baseUrl = localJiraBase === null ? (localStorage.getItem(JIRA_DEFAULT_KEY) || '') : localJiraBase;
     document.getElementById('jiraBase').value = baseUrl;
     rememberedToken = localStorage.getItem(TOKEN_KEY) || '';
     document.getElementById('rememberGithub').checked = !!rememberedToken;

@@ -25,11 +25,13 @@ GitHub saves an additional recovery copy in browser storage, downloadable with
 can be cleared, so keep JSON backups as well.
 
 The Action owner field accepts a name or a previous entry from its suggestions.
-Owner history is included in sync and JSON backups.
+Manage the list under **View → Action owners**; removing a name does not change
+existing tickets. The list is included in sync and JSON backups.
 
-For clickable ticket links, enter the Jira browse URL in the tracker on each
-device. It is stored locally, not published with the interface. HTML autosave
-remains available only when opening a local HTML file, never on the Pages site.
+The Jira browse URL is loaded from private `settings.json` on connection and
+cached in the browser for offline use. The tracker can also save a browser-only
+override. The URL is not published with the interface. HTML autosave remains
+available only when opening a local HTML file, never on the Pages site.
 
 When filters are active, ticket membership stays fixed during edits. Change,
 reset, or re-apply filters to recalculate it.
