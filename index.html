@@ -489,6 +489,56 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+
+  @media (max-width: 700px) {
+    body { padding: 12px; }
+    .header-actions { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }
+    .header-actions .btn { flex: 1 1 auto; }
+    .toolbar-group > .btn, .toolbar-group > .select, .toolbar-group > .search,
+    .toolbar-group > .multi-filter, .toolbar-group > .edd-month-group,
+    .toolbar-group > .date-range { flex: 1 1 100%; min-width: 0; }
+    .toolbar-group > .multi-filter > summary { display: block; }
+    .edd-month-group, .date-range { flex-wrap: wrap; }
+    .btn, .select, .search, .date-input, .form-group input,
+    .form-group select, .form-group textarea { min-height: 40px; font-size: 16px; }
+    .multi-options { max-width: calc(100vw - 48px); min-width: 0; width: 100%; }
+    .multi-options label { white-space: normal; }
+
+    .table-wrap { border: 0; overflow: visible; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    thead { display: none; }
+    tr:not(.prefix-header) {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin: 8px 0;
+      padding: 4px 0;
+    }
+    tr:not(.prefix-header) td {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 0;
+      padding: 6px 12px;
+    }
+    tr:not(.prefix-header) td::before {
+      content: attr(data-label);
+      flex: 0 0 96px;
+      font-size: 12px;
+      color: var(--text-tertiary);
+    }
+    tr:not(.prefix-header) td.ticket-id { font-size: 15px; font-weight: 600; }
+    tr:not(.prefix-header) td.ticket-id::before { content: none; }
+    tr:not(.prefix-header) td > * { flex: 1 1 auto; min-width: 0; }
+    tr:not(.prefix-header) td > input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; }
+    tr:not(.prefix-header) td > .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
+    .remarks-input, .remarks-input[data-field="remarks"] { min-width: 0 !important; font-size: 16px; border-color: var(--border); }
+    .action-owner-input, .status-select { width: 100%; max-width: none; }
+    .prefix-header td { display: block; }
+
+    .form-row { flex-direction: column; gap: 0; }
+    .modal { padding: 16px; }
+    .toast { left: 12px; right: 12px; bottom: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -1948,8 +1998,9 @@
           }
           row.appendChild(ticketCell);
 
-          function addCell(control) {
+          function addCell(control, labelText) {
             const cell = document.createElement('td');
+            if (labelText) cell.dataset.label = labelText;
             cell.appendChild(control);
             row.appendChild(cell);
           }
@@ -1961,12 +2012,13 @@
           description.rows = 2;
           description.style.minWidth = '200px';
           description.value = t.desc || '';
-          addCell(description);
-          addCell(createTicketSelect('priority', id, PRIORITY_OPTIONS, t.priority, PRIORITY_COLORS));
-          addCell(createTicketSelect('type', id, TYPE_OPTIONS, t.type, {}));
-          addCell(createTicketSelect('status', id, STATUS_OPTIONS, t.status, STATUS_COLORS));
+          addCell(description, 'Description');
+          addCell(createTicketSelect('priority', id, PRIORITY_OPTIONS, t.priority, PRIORITY_COLORS), 'Priority');
+          addCell(createTicketSelect('type', id, TYPE_OPTIONS, t.type, {}), 'Type');
+          addCell(createTicketSelect('status', id, STATUS_OPTIONS, t.status, STATUS_COLORS), 'Status');
 
           const dashboardCell = document.createElement('td');
+          dashboardCell.dataset.label = 'FO dashboard';
           const dashboard = document.createElement('input');
           dashboard.type = 'checkbox';
           dashboard.dataset.field = 'foDashboard';
@@ -1978,6 +2030,7 @@
 
           function addDateCell(field, labelText, value) {
             const cell = document.createElement('td');
+            cell.dataset.label = labelText;
             const input = document.createElement('input');
             input.type = 'date';
             input.className = 'date-input';
@@ -1996,9 +2049,10 @@
           owner.classList.add('action-owner-input');
           owner.setAttribute('aria-label', 'Action owner for ' + id);
           populateActionOwnerOptions(owner, t.actionOwner || '');
-          addCell(owner);
+          addCell(owner, 'Action owner');
 
           const remarksCell = document.createElement('td');
+          remarksCell.dataset.label = 'Remarks';
           const remarks = document.createElement('textarea');
           remarks.className = 'remarks-input';
           remarks.dataset.field = 'remarks';
