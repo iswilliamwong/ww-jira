@@ -33,6 +33,7 @@ cached in the browser for offline use. The tracker can also save a browser-only
 override. The URL is not published with the interface. HTML autosave remains
 available only when opening a local HTML file, never on the Pages site.
 
-The Action owner filter supports multiple owners and unassigned tickets. When
-filters are active, ticket membership stays fixed during edits. Change, reset,
-or re-apply filters to recalculate it.
+Completed, KIV and Cancelled tickets are hidden by default; use **Show done**
+to reveal them. The Action owner filter supports multiple owners and unassigned
+tickets. When filters are active, ticket membership stays fixed during edits.
+Change, reset, or re-apply filters to recalculate it.

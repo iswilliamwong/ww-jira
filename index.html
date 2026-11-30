@@ -512,7 +512,7 @@
     <div class="header-stats" id="headerStats"></div>
     <button class="btn" id="reapplyFiltersBtn">Re-apply filters</button>
     <button class="btn" id="resetFiltersBtn">Reset filters</button>
-    <button class="btn" id="hideDoneBtn" title="Hides Completed, KIV and Cancelled tickets" aria-pressed="false">Hide done</button>
+    <button class="btn btn-primary" id="hideDoneBtn" title="Hides Completed, KIV and Cancelled tickets" aria-pressed="true">Show done</button>
   </div>
 </div>
 
@@ -813,7 +813,7 @@
   let filterResults = null;
   let lastUpdateFrom = '';
   let lastUpdateTo = '';
-  let hideDone = false;
+  let hideDone = true;
 
   const DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
 
@@ -1011,7 +1011,7 @@
         reviewColorFilter = ['green', 'yellow', 'red'].includes(filters.reviewColorFilter) ? filters.reviewColorFilter : '';
         lastUpdateFrom = typeof filters.lastUpdateFrom === 'string' ? filters.lastUpdateFrom : '';
         lastUpdateTo = typeof filters.lastUpdateTo === 'string' ? filters.lastUpdateTo : '';
-        hideDone = filters.hideDone === true;
+        hideDone = view.hideDoneDefaultApplied === true ? filters.hideDone === true : true;
         if (view.collapsed && typeof view.collapsed === 'object' && !Array.isArray(view.collapsed)) {
           collapsed = view.collapsed;
         }
@@ -1119,6 +1119,7 @@
       try {
         localStorage.setItem(VIEW_KEY, JSON.stringify({
           collapsed,
+          hideDoneDefaultApplied: true,
           filters: { searchTerm, statusFilter, prefixFilter, typeFilter, actionOwnerFilter, priorityFilter, foDashboardFilter, eddMonthFilter, withoutEdd, reviewColorFilter, lastUpdateFrom, lastUpdateTo, hideDone }
         }));
       } catch (error) {
