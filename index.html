@@ -489,6 +489,13 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .view-tabs { display: flex; gap: 8px; margin: 16px 0; }
+  .topic-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .topic-controls .search { min-width: 220px; }
+  #topicsTable td { vertical-align: middle; }
+  #topicsTable .review-recent { color: var(--status-green); }
+  #topicsTable .review-aging { color: var(--status-amber); }
+  #topicsTable .review-old { color: var(--danger); }
 
   @media (max-width: 700px) {
     body { padding: 12px; }
@@ -556,8 +563,12 @@
   </div>
 </div>
 
+<nav class="view-tabs" aria-label="Tracker views">
+  <button class="btn btn-primary" id="ticketsTab" aria-pressed="true">Jira tickets</button>
+  <button class="btn" id="topicsTab" aria-pressed="false">Discussion topics</button>
+</nav>
 <div class="toolbar">
-  <div class="toolbar-group" role="group" aria-label="Filters">
+  <div class="toolbar-group jira-only" role="group" aria-label="Filters">
   <span class="toolbar-label">Filters</span>
   <input type="text" class="search" id="search" placeholder="Search ticket, description, owner, remarks…">
   <details class="multi-filter" id="statusFilter"><summary class="select">All statuses</summary><div class="multi-options" role="group" aria-label="Status filter"></div></details>
@@ -652,6 +663,7 @@
   Changes are backed up in this browser. GitHub sync runs automatically while connected.
 </div>
 
+<section id="ticketsView">
 <div class="filter-summary" role="status" aria-live="polite">
   Filtered count: <strong id="filteredCount">0</strong> of <span id="filteredTotalCount">0</span> tickets
 </div>
@@ -681,10 +693,55 @@
   </table>
   <div class="empty hidden" id="emptyState">No tickets match your filters.</div>
 </div>
+</section>
+
+<section id="topicsView" class="hidden">
+  <div class="topic-controls">
+    <input class="search" id="topicSearch" type="search" placeholder="Search topics" aria-label="Search topics">
+    <select class="select" id="topicStatusFilter" aria-label="Discussion status filter"></select>
+    <select class="select" id="topicOwnerFilter" aria-label="Discussion action owner filter"></select>
+    <select class="select" id="topicProjectFilter" aria-label="Discussion Jira Project filter"></select>
+    <button class="btn btn-primary" id="addTopic">+ Add topic</button>
+  </div>
+  <div class="filter-summary"><strong id="topicCount">0</strong> topics</div>
+  <div class="table-wrap">
+    <table id="topicsTable">
+      <thead><tr><th>Topic</th><th>Jira Project</th><th>Status</th><th>Action owner</th><th>Last review</th><th>EDD</th><th>Remarks</th><th>Actions</th></tr></thead>
+      <tbody id="topicsBody"></tbody>
+    </table>
+    <div class="empty hidden" id="topicsEmpty">No topics match your filters.</div>
+  </div>
+</section>
 
 <div class="footer">
   <span>Use Backup JSON for an additional copy. GitHub sync runs automatically while connected.</span>
   <span>Jira links use the browse URL saved in this browser.</span>
+</div>
+
+<div class="modal-overlay" id="topicModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="topicModalTitle">
+    <h2 id="topicModalTitle">Add discussion topic</h2>
+    <div class="form-group"><label for="topicTitle">Topic *</label><input id="topicTitle" type="text"></div>
+    <div class="form-row">
+      <div class="form-group"><label for="topicProject">Jira Project (optional)</label><input id="topicProject" type="text"></div>
+      <div class="form-group"><label for="topicStatus">Status</label><select id="topicStatus"></select></div>
+      <div class="form-group"><label for="topicOwner">Action owner</label><select id="topicOwner"></select></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label for="topicReview">Last review</label><input id="topicReview" type="date"></div>
+      <div class="form-group"><label for="topicEdd">EDD (optional)</label><input id="topicEdd" type="date"></div>
+    </div>
+    <div class="form-group"><label for="topicRemarks">Remarks</label><textarea id="topicRemarks" rows="3"></textarea></div>
+    <div class="modal-actions"><button class="btn" id="cancelTopic">Cancel</button><button class="btn btn-primary" id="saveTopic">Save topic</button></div>
+  </div>
+</div>
+<div class="modal-overlay" id="convertModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="convertTitle">
+    <h2 id="convertTitle">Convert to Jira</h2>
+    <p id="convertTopic"></p>
+    <div class="form-group"><label for="convertId">Jira ticket ID *</label><input id="convertId" placeholder="e.g. FOEH-123"></div>
+    <div class="modal-actions"><button class="btn" id="cancelConvert">Cancel</button><button class="btn btn-primary" id="confirmConvert">Convert</button></div>
+  </div>
 </div>
 
 <!-- Add Ticket Modal -->
@@ -830,6 +887,7 @@
 
 
   let tickets = [];
+  let discussionTopics = [];
   let actionOwners = [];
   let collapsed = {};
   let searchTerm = '';
@@ -837,6 +895,7 @@
   let prefixFilter = [];
   let typeFilter = [];
   let actionOwnerFilter = [];
+  let savedTopicFilters = null;
   let priorityFilter = [];
   let foDashboardFilter = '';
   let eddMonthFilter = '';
@@ -848,6 +907,26 @@
   let hideDone = true;
 
   const DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
+  const TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
+
+  function normalizeTopics(data) {
+    if (!Array.isArray(data)) throw new Error('Invalid discussion topics');
+    const ids = new Set();
+    return data.map(topic => {
+      if (!topic || typeof topic !== 'object' || Array.isArray(topic) ||
+          typeof topic.id !== 'string' || !topic.id || ids.has(topic.id) ||
+          typeof topic.title !== 'string' || !topic.title.trim() ||
+          typeof topic.project !== 'string' || (topic.project && !/^[A-Z][A-Z0-9]*$/.test(topic.project)) ||
+          !TOPIC_STATUSES.includes(topic.status) ||
+          !['actionOwner', 'lastReview', 'edd', 'remarks'].every(field => typeof topic[field] === 'string') ||
+          (topic.lastReview && reviewAge(topic.lastReview) === null) ||
+          (topic.edd && reviewAge(topic.edd) === null)) {
+        throw new Error('Invalid discussion topic');
+      }
+      ids.add(topic.id);
+      return { ...topic };
+    });
+  }
 
   function normalizeStatus(status) {
     const value = status || '';
@@ -909,6 +988,7 @@
       if (lastReview && reviewAge(lastReview) === null) {
         throw new Error('Invalid Last review date for ' + ticketId(t));
       }
+      if (t.discussionTopic !== undefined) normalizeTopics([t.discussionTopic]);
       return {
         ...t,
         prefix,
@@ -926,7 +1006,7 @@
 
   function readSnapshot(text) {
     const state = JSON.parse(text);
-    if (!state || state.version !== 1 || !Array.isArray(state.tickets) ||
+    if (!state || ![1, 2].includes(state.version) || !Array.isArray(state.tickets) ||
         !state.tickets.every(t => t && typeof t.prefix === 'string' && typeof t.num === 'string' &&
           ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'edd', 'actionOwner'].every(field => t[field] === undefined || typeof t[field] === 'string') &&
           (t.foDashboard === undefined || typeof t.foDashboard === 'boolean')) ||
@@ -935,6 +1015,8 @@
         typeof state.savedAt !== 'string' || !Number.isFinite(Date.parse(state.savedAt))) {
       throw new Error('Invalid saved tracker state');
     }
+    if (state.version === 2 && state.discussionTopics === undefined) throw new Error('Discussion topics missing from saved tracker state');
+    normalizeTopics(state.discussionTopics === undefined ? [] : state.discussionTopics);
     return state;
   }
 
@@ -1002,9 +1084,10 @@
         }
       }
       if (state) {
+        discussionTopics = normalizeTopics(state.discussionTopics || []);
         actionOwners = collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? tickets : []);
         stateSavedAt = state.savedAt;
-        localDataExists = useRecovery || tickets.length > 0;
+        localDataExists = useRecovery || tickets.length > 0 || discussionTopics.length > 0;
         if (useRecovery) {
           loadMessages.push('Recovered browser changes. Connect to GitHub to compare and sync them.');
         }
@@ -1036,6 +1119,9 @@
         lastUpdateFrom = typeof filters.lastUpdateFrom === 'string' ? filters.lastUpdateFrom : '';
         lastUpdateTo = typeof filters.lastUpdateTo === 'string' ? filters.lastUpdateTo : '';
         hideDone = view.hideDoneDefaultApplied === true ? filters.hideDone === true : true;
+        if (view.topicFilters && typeof view.topicFilters === 'object' && !Array.isArray(view.topicFilters)) {
+          savedTopicFilters = view.topicFilters;
+        }
         if (view.collapsed && typeof view.collapsed === 'object' && !Array.isArray(view.collapsed)) {
           collapsed = view.collapsed;
         }
@@ -1051,10 +1137,11 @@
 
   function snapshot() {
     return {
-      version: 1,
+      version: 2,
       savedAt: stateSavedAt,
       tickets: tickets,
-      actionOwners
+      actionOwners,
+      discussionTopics
     };
   }
 
@@ -1081,6 +1168,8 @@
   function renderActionOwners() {
     const newOwner = document.getElementById('newActionOwner');
     populateActionOwnerOptions(newOwner, newOwner.value);
+    const topicOwner = document.getElementById('topicOwner');
+    populateActionOwnerOptions(topicOwner, topicOwner.value);
     document.querySelectorAll('select[data-field="actionOwner"]').forEach(select => {
       populateActionOwnerOptions(select, select.value);
     });
@@ -1101,6 +1190,7 @@
         saveData();
         renderActionOwners();
         renderActionOwnerFilter();
+        renderTopics(true);
       });
       row.append(label, remove);
       return row;
@@ -1124,6 +1214,7 @@
     saveData();
     renderActionOwners();
     renderActionOwnerFilter();
+    renderTopics(true);
   }
   document.getElementById('addOwner').addEventListener('click', addActionOwner);
   document.getElementById('ownerName').addEventListener('keydown', event => {
@@ -1133,8 +1224,8 @@
     }
   });
 
-  function syncContent(ticketList = tickets, owners = actionOwners) {
-    return JSON.stringify({ tickets: ticketList, actionOwners: owners });
+  function syncContent(ticketList = tickets, owners = actionOwners, topics = discussionTopics) {
+    return JSON.stringify({ tickets: ticketList, actionOwners: owners, discussionTopics: topics });
   }
 
   function saveViewState() {
@@ -1144,6 +1235,12 @@
         localStorage.setItem(VIEW_KEY, JSON.stringify({
           collapsed,
           hideDoneDefaultApplied: true,
+          topicFilters: {
+            search: document.getElementById('topicSearch').value,
+            status: document.getElementById('topicStatusFilter').value,
+            owner: document.getElementById('topicOwnerFilter').value,
+            project: document.getElementById('topicProjectFilter').value
+          },
           filters: { searchTerm, statusFilter, prefixFilter, typeFilter, actionOwnerFilter, priorityFilter, foDashboardFilter, eddMonthFilter, withoutEdd, reviewColorFilter, lastUpdateFrom, lastUpdateTo, hideDone }
         }));
       } catch (error) {
@@ -1293,7 +1390,7 @@
     const file = await githubRequest('GET');
     const state = readSnapshot(decodeGithubFile(file));
     const remoteTickets = normalizeTickets(state.tickets);
-    return { sha: file.sha, state, tickets: remoteTickets,
+    return { sha: file.sha, state, tickets: remoteTickets, topics: normalizeTopics(state.discussionTopics || []),
       owners: collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? remoteTickets : []) };
   }
 
@@ -1380,7 +1477,7 @@
       const remote = await fetchGithubState();
       await loadGithubJiraSettings();
       const local = syncContent();
-      const remoteTickets = syncContent(remote.tickets, remote.owners);
+      const remoteTickets = syncContent(remote.tickets, remote.owners, remote.topics);
       if (localDataExists && local !== remoteTickets && local !== syncedTickets) {
         if (!confirm('This browser has unsynced changes that differ from GitHub.\n\nOK: load GitHub data and keep a browser recovery copy of the current data. Export a JSON backup first if needed.\nCancel: keep the current data without connecting.')) {
           githubToken = '';
@@ -1392,6 +1489,7 @@
       }
       tickets = remote.tickets;
       actionOwners = remote.owners;
+      discussionTopics = remote.topics;
       stateSavedAt = remote.state.savedAt;
       localDataExists = true;
       writeBrowserBackup();
@@ -1401,6 +1499,7 @@
       refreshFilterResults();
       updateLastUpdated();
       render();
+      renderTopics(true);
       if (document.getElementById('rememberGithub').checked) {
         try {
           localStorage.setItem(TOKEN_KEY, token);
@@ -1519,12 +1618,12 @@
         githubToken = previousToken;
         return;
       }
-      const remoteTickets = syncContent(remote.tickets, remote.owners);
+      const remoteTickets = syncContent(remote.tickets, remote.owners, remote.topics);
       const lastSyncedAt = new Date().toISOString();
       try {
         localStorage.setItem(RECOVERY_KEY, JSON.stringify({
-          version: 1, savedAt: remote.state.savedAt, tickets: remote.tickets,
-          actionOwners: remote.owners, baseSavedAt: fileBaseSavedAt
+          version: 2, savedAt: remote.state.savedAt, tickets: remote.tickets,
+          actionOwners: remote.owners, discussionTopics: remote.topics, baseSavedAt: fileBaseSavedAt
         }));
         localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.tickets));
         localStorage.setItem(SYNC_KEY, JSON.stringify({ sha: remote.sha, tickets: remoteTickets, lastSyncedAt }));
@@ -1544,6 +1643,7 @@
       }
       tickets = remote.tickets;
       actionOwners = remote.owners;
+      discussionTopics = remote.topics;
       stateSavedAt = remote.state.savedAt;
       localDataExists = true;
       syncedTickets = remoteTickets;
@@ -1569,6 +1669,7 @@
       refreshFilterResults();
       updateLastUpdated();
       render();
+      renderTopics(true);
       setSaveStatus(loadMessages.length ? loadMessages.join(' ') :
         backupStatus() + ' GitHub sync runs automatically while connected.', loadMessages.length ? 'error' : 'saved');
       await loadGithubJiraSettings();
@@ -1593,7 +1694,7 @@
       const keys = updateConflictBackupButton();
       if (!keys.length) throw new Error('No local recovery copy found.');
       const state = readSnapshot(localStorage.getItem(keys[keys.length - 1]));
-      const blob = new Blob([JSON.stringify({ version: 3, tickets: state.tickets, actionOwners: state.actionOwners || [] }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ version: 4, tickets: state.tickets, actionOwners: state.actionOwners || [], discussionTopics: state.discussionTopics || [] }, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -1620,6 +1721,185 @@
   function saveCollapsed() {
     saveViewState();
   }
+
+  let editingTopicId = null;
+  let editingTopicBase = '';
+  let convertingTopicId = null;
+  let convertingTopicBase = '';
+  let topicFilterResults = null;
+  function fillTopicSelect(id, firstLabel, values, selected) {
+    const select = document.getElementById(id);
+    select.replaceChildren(...[{ value: '', label: firstLabel }, ...values].map(item => {
+      const option = document.createElement('option');
+      option.value = item.value;
+      option.textContent = item.label;
+      return option;
+    }));
+    select.value = selected;
+  }
+
+  function renderTopics(refresh = false) {
+    const restored = savedTopicFilters;
+    savedTopicFilters = null;
+    const status = restored && TOPIC_STATUSES.includes(restored.status) ? restored.status : document.getElementById('topicStatusFilter').value;
+    const owner = restored && typeof restored.owner === 'string' && (restored.owner === 'none' || restored.owner.startsWith('owner:')) ? restored.owner : document.getElementById('topicOwnerFilter').value;
+    const project = restored && typeof restored.project === 'string' && (restored.project === 'none' || restored.project.startsWith('project:')) ? restored.project : document.getElementById('topicProjectFilter').value;
+    if (restored && typeof restored.search === 'string') document.getElementById('topicSearch').value = restored.search;
+    fillTopicSelect('topicStatusFilter', 'All statuses', TOPIC_STATUSES.map(value => ({ value, label: value })), status);
+    const owners = collectActionOwners(actionOwners.concat(owner.startsWith('owner:') ? [owner.slice(6)] : []), discussionTopics).sort((a, b) => a.localeCompare(b));
+    fillTopicSelect('topicOwnerFilter', 'All action owners', [
+      { value: 'none', label: 'No action owner' },
+      ...owners.map(name => ({ value: 'owner:' + name.toLowerCase(), label: name }))
+    ], owner);
+    const projects = [...new Set(discussionTopics.map(topic => topic.project).concat(project.startsWith('project:') ? [project.slice(8)] : []).filter(Boolean))].sort();
+    fillTopicSelect('topicProjectFilter', 'All Jira Projects', [
+      { value: 'none', label: 'No Jira Project' },
+      ...projects.map(value => ({ value: 'project:' + value, label: value }))
+    ], project);
+    const search = document.getElementById('topicSearch').value.trim().toLowerCase();
+    const matching = topic =>
+      (!status || topic.status === status) &&
+      (!owner || (topic.actionOwner ? 'owner:' + topic.actionOwner.toLowerCase() : 'none') === owner) &&
+      (!project || (topic.project ? 'project:' + topic.project : 'none') === project) &&
+      (!search || [topic.title, topic.project, topic.status, topic.actionOwner, topic.remarks].some(value => value.toLowerCase().includes(search)));
+    if (!(status || owner || project || search)) topicFilterResults = null;
+    else if (refresh || topicFilterResults === null) topicFilterResults = new Set(discussionTopics.filter(matching).map(topic => topic.id));
+    const visible = topicFilterResults ? discussionTopics.filter(topic => topicFilterResults.has(topic.id)) : discussionTopics;
+    const tbody = document.getElementById('topicsBody');
+    tbody.replaceChildren(...visible.map(topic => {
+      const row = document.createElement('tr');
+      row.dataset.topic = topic.id;
+      const cells = [
+        ['Topic', topic.title], ['Jira Project', topic.project || '—'], ['Status', topic.status],
+        ['Action owner', topic.actionOwner || '—'], ['Last review', formatDate(topic.lastReview)],
+        ['EDD', formatDate(topic.edd)], ['Remarks', topic.remarks]
+      ];
+      cells.forEach(([label, value]) => {
+        const cell = document.createElement('td');
+        cell.dataset.label = label;
+        cell.textContent = value;
+        if (label === 'Last review' && topic.lastReview) {
+          const color = reviewColor(topic.lastReview);
+          if (color) cell.classList.add(color === 'green' ? 'review-recent' : color === 'yellow' ? 'review-aging' : 'review-old');
+        }
+        if (label === 'EDD' && topic.edd) {
+          const color = eddColor(topic.edd);
+          if (color) cell.classList.add(color);
+        }
+        row.appendChild(cell);
+      });
+      const actions = document.createElement('td');
+      actions.dataset.label = 'Actions';
+      [['Edit', () => openTopic(topic)], ['Convert to Jira', () => {
+        convertingTopicId = topic.id;
+        convertingTopicBase = JSON.stringify(topic);
+        document.getElementById('convertTopic').textContent = topic.title;
+        document.getElementById('convertId').value = '';
+        openModal('convertModal', 'convertId');
+      }], ['Delete', () => {
+        if (!confirm('Delete discussion topic "' + topic.title + '"?')) return;
+        discussionTopics = discussionTopics.filter(item => item.id !== topic.id);
+        saveData();
+        renderTopics();
+      }]].forEach(([label, action]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.textContent = label;
+        button.addEventListener('click', action);
+        actions.appendChild(button);
+      });
+      row.appendChild(actions);
+      return row;
+    }));
+    document.getElementById('topicCount').textContent = visible.length;
+    document.getElementById('topicsEmpty').classList.toggle('hidden', visible.length > 0);
+  }
+
+  function openTopic(topic = null) {
+    editingTopicId = topic ? topic.id : null;
+    editingTopicBase = topic ? JSON.stringify(topic) : '';
+    document.getElementById('topicModalTitle').textContent = topic ? 'Edit discussion topic' : 'Add discussion topic';
+    document.getElementById('topicTitle').value = topic ? topic.title : '';
+    document.getElementById('topicProject').value = topic ? topic.project : '';
+    fillTopicSelect('topicStatus', 'Under discussion', TOPIC_STATUSES.slice(1).map(value => ({ value, label: value })), topic && topic.status !== 'Under discussion' ? topic.status : '');
+    populateActionOwnerOptions(document.getElementById('topicOwner'), topic ? topic.actionOwner : '');
+    document.getElementById('topicReview').value = topic ? topic.lastReview : localDateIso();
+    document.getElementById('topicEdd').value = topic ? topic.edd : '';
+    document.getElementById('topicRemarks').value = topic ? topic.remarks : '';
+    openModal('topicModal', 'topicTitle');
+  }
+
+  document.getElementById('ticketsTab').addEventListener('click', () => setTrackerView(false));
+  document.getElementById('topicsTab').addEventListener('click', () => setTrackerView(true));
+  function setTrackerView(topics) {
+    document.getElementById('ticketsView').classList.toggle('hidden', topics);
+    document.getElementById('topicsView').classList.toggle('hidden', !topics);
+    document.querySelectorAll('.jira-only, #hideDoneBtn, #headerStats').forEach(element => element.classList.toggle('hidden', topics));
+    ['ticketsTab', 'topicsTab'].forEach((id, index) => {
+      const active = Boolean(index) === topics;
+      document.getElementById(id).classList.toggle('btn-primary', active);
+      document.getElementById(id).setAttribute('aria-pressed', String(active));
+    });
+    if (topics) renderTopics();
+  }
+  ['topicSearch', 'topicStatusFilter', 'topicOwnerFilter', 'topicProjectFilter'].forEach(id => {
+    document.getElementById(id).addEventListener(id === 'topicSearch' ? 'input' : 'change', () => { renderTopics(true); saveViewState(); });
+  });
+  document.getElementById('addTopic').addEventListener('click', () => openTopic());
+  document.getElementById('cancelTopic').addEventListener('click', () => closeModal(document.getElementById('topicModal')));
+  document.getElementById('saveTopic').addEventListener('click', () => {
+    const title = document.getElementById('topicTitle').value.trim();
+    const project = document.getElementById('topicProject').value.trim().toUpperCase();
+    if (!title || (project && !/^[A-Z][A-Z0-9]*$/.test(project))) {
+      showToast('Enter a topic title and a valid optional Jira Project');
+      return;
+    }
+    const existing = editingTopicId && discussionTopics.find(topic => topic.id === editingTopicId);
+    if (editingTopicId && (!existing || JSON.stringify(existing) !== editingTopicBase)) {
+      showToast('This topic changed or no longer exists. Reopen it before saving.');
+      return;
+    }
+    const id = existing ? existing.id : Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+    const topic = {
+      ...(existing || {}), id, title, project,
+      status: document.getElementById('topicStatus').value || 'Under discussion',
+      actionOwner: document.getElementById('topicOwner').value,
+      lastReview: document.getElementById('topicReview').value,
+      edd: document.getElementById('topicEdd').value,
+      remarks: document.getElementById('topicRemarks').value
+    };
+    if (existing && topic.lastReview === existing.lastReview && (topic.status !== existing.status || topic.edd !== existing.edd)) {
+      topic.lastReview = localDateIso();
+    }
+    try { normalizeTopics([topic]); } catch (error) { showToast(error.message); return; }
+    if (existing) discussionTopics = discussionTopics.map(item => item.id === id ? topic : item);
+    else discussionTopics.push(topic);
+    saveData();
+    closeModal(document.getElementById('topicModal'));
+    renderTopics();
+  });
+  document.getElementById('cancelConvert').addEventListener('click', () => closeModal(document.getElementById('convertModal')));
+  document.getElementById('confirmConvert').addEventListener('click', () => {
+    const topic = discussionTopics.find(item => item.id === convertingTopicId);
+    const match = /^([A-Z][A-Z0-9]*)-(\d+)$/.exec(document.getElementById('convertId').value.trim().toUpperCase());
+    if (!topic || JSON.stringify(topic) !== convertingTopicBase) { showToast('This topic changed or no longer exists. Reopen it before converting.'); return; }
+    if (!match) { showToast('Enter a valid ticket ID, e.g. FOEH-123'); return; }
+    const [, prefix, num] = match;
+    if (tickets.some(ticket => ticket.prefix === prefix && ticket.num === num)) {
+      showToast('Ticket ' + prefix + '-' + num + ' already exists');
+      return;
+    }
+    tickets.push({ prefix, num, desc: topic.title, type: prefix === 'OBF' ? 'e-form' : '', priority: '',
+      status: 'Not Start', foDashboard: false, lastReview: topic.lastReview, edd: topic.edd,
+      actionOwner: topic.actionOwner, remarks: topic.remarks, discussionTopic: { ...topic } });
+    discussionTopics = discussionTopics.filter(item => item.id !== topic.id);
+    saveData();
+    closeModal(document.getElementById('convertModal'));
+    render();
+    renderTopics();
+    showToast(prefix + '-' + num + ' created');
+  });
 
   function updateLastUpdated() {
     const now = new Date();
@@ -2012,6 +2292,10 @@
           description.rows = 2;
           description.style.minWidth = '200px';
           description.value = t.desc || '';
+          if (t.discussionTopic) {
+            description.title = 'Converted from discussion: ' + t.discussionTopic.status +
+              (t.discussionTopic.project ? ' · ' + t.discussionTopic.project : '');
+          }
           addCell(description, 'Description');
           addCell(createTicketSelect('priority', id, PRIORITY_OPTIONS, t.priority, PRIORITY_COLORS), 'Priority');
           addCell(createTicketSelect('type', id, TYPE_OPTIONS, t.type, {}), 'Type');
@@ -2314,7 +2598,7 @@
   }
 
   function exportJSON() {
-    const data = { exportedAt: new Date().toISOString(), version: 3, tickets, actionOwners };
+    const data = { exportedAt: new Date().toISOString(), version: 4, tickets, actionOwners, discussionTopics };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2337,6 +2621,9 @@
       throw new Error('Ticket ID must contain a Jira Project and numeric ID');
     }
     const ticket = { prefix, num };
+    if (source.discussionTopic !== undefined) {
+      ticket.discussionTopic = normalizeTopics([source.discussionTopic])[0];
+    }
     ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'foDashboard', 'edd', 'actionOwner'].forEach(field => {
       if (!Object.prototype.hasOwnProperty.call(source, field)) return;
       const value = source[field];
@@ -2389,7 +2676,8 @@
           lastReview: imported.lastReview || '',
           edd: imported.edd || '',
           actionOwner: imported.actionOwner || '',
-          remarks: imported.remarks || ''
+          remarks: imported.remarks || '',
+          ...(imported.discussionTopic ? { discussionTopic: imported.discussionTopic } : {})
         };
         indexById.set(id, nextTickets.length);
         nextTickets.push(ticket);
@@ -2417,7 +2705,27 @@
           throw new Error('Ticket ' + (index + 1) + ': ' + error.message);
         }
       });
+      const importedTopics = normalizeTopics(data.discussionTopics === undefined ? [] : data.discussionTopics);
+      const existingTopics = new Map(discussionTopics.map(topic => [topic.id, topic]));
+      const convertedIds = new Set([...tickets, ...importedTickets]
+        .filter(ticket => ticket.discussionTopic).map(ticket => ticket.discussionTopic.id));
+      for (const topic of importedTopics) {
+        if (convertedIds.has(topic.id)) throw new Error('Discussion topic has already been converted: ' + topic.title);
+        const existing = existingTopics.get(topic.id);
+        if (existing && JSON.stringify(existing) !== JSON.stringify(topic)) {
+          throw new Error('Discussion topic already exists with different content: ' + topic.title);
+        }
+        for (const ticket of importedTickets) {
+          if (ticket.discussionTopic && existingTopics.has(ticket.discussionTopic.id)) {
+            throw new Error('Imported ticket was converted from an existing discussion topic: ' + ticket.discussionTopic.title);
+          }
+        }
+      }
+      const additions = importedTopics.filter(topic => !existingTopics.has(topic.id));
+      discussionTopics = discussionTopics.concat(additions);
       mergeImportedTickets(importedTickets, data.actionOwners || [], data.actionOwners === undefined);
+      if (additions.length) saveData();
+      renderTopics(true);
       return true;
     } catch (error) {
       console.error('JSON import failed:', error);
@@ -2553,7 +2861,10 @@
     saveViewState();
   }
 
-  document.getElementById('reapplyFiltersBtn').addEventListener('click', applyFilters);
+  document.getElementById('reapplyFiltersBtn').addEventListener('click', () => {
+    if (!document.getElementById('topicsView').classList.contains('hidden')) renderTopics(true);
+    else applyFilters();
+  });
   document.getElementById('search').addEventListener('input', (e) => { searchTerm = e.target.value; applyFilters(); });
   function selectedFilter(id) {
     return Array.from(document.getElementById(id).querySelectorAll('input:checked'), input => input.value);
@@ -2622,6 +2933,12 @@
   });
 
   document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+    if (!document.getElementById('topicsView').classList.contains('hidden')) {
+      ['topicSearch', 'topicStatusFilter', 'topicOwnerFilter', 'topicProjectFilter'].forEach(id => { document.getElementById(id).value = ''; });
+      renderTopics(true);
+      saveViewState();
+      return;
+    }
     searchTerm = '';
     statusFilter = [];
     prefixFilter = [];
@@ -2808,7 +3125,8 @@
     const savedSync = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
     if (savedSync && typeof savedSync.tickets === 'string') {
       const previous = JSON.parse(savedSync.tickets);
-      syncedTickets = Array.isArray(previous) ? syncContent(previous, collectActionOwners([], previous)) : savedSync.tickets;
+      syncedTickets = Array.isArray(previous) ? syncContent(previous, collectActionOwners([], previous), []) :
+        syncContent(previous.tickets, previous.actionOwners, previous.discussionTopics || []);
       if (typeof savedSync.lastSyncedAt === 'string' && Number.isFinite(Date.parse(savedSync.lastSyncedAt))) lastGithubSyncAt = savedSync.lastSyncedAt;
     }
     const localJiraBase = localStorage.getItem(JIRA_URL_KEY);
@@ -2833,6 +3151,7 @@
   document.getElementById('hideDoneBtn').textContent = hideDone ? 'Show done' : 'Hide done';
   updateWithoutEddButton();
   updateLastUpdateRange(false);
+  renderTopics(true);
   if (location.protocol !== 'file:') {
     document.getElementById('htmlSaveControls').classList.add('hidden');
   }

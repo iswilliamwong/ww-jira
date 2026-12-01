@@ -38,6 +38,17 @@ Choose an Action owner from the list managed under **View → Action owners**.
 Removing a name does not change existing tickets. The list is included in sync
 and JSON backups.
 
+**Discussion topics** are stored with tickets and included in GitHub sync,
+browser recovery and JSON backups. Convert a topic by entering its Jira ticket
+ID; its title, owner, dates and remarks carry over, and the original topic
+details remain attached to the ticket. Duplicate ticket IDs are rejected.
+Filters keep their membership during edits until changed or re-applied.
+
+Discussion support uses snapshot version 2. Older tracker versions reject
+these snapshots rather than overwrite topics; refresh older tabs and update
+offline HTML copies before using them again. Version 1 snapshots and older JSON
+backups remain readable.
+
 The Jira browse URL is loaded from private `settings.json` on connection and
 cached in the browser for offline use. The tracker can also save a browser-only
 override. The URL is not published with the interface. HTML file autosave is
