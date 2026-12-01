@@ -508,6 +508,9 @@
   .topic-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .topic-controls .search { min-width: 220px; }
   #topicsTable td { vertical-align: middle; }
+  #topicsTable [data-topic-field="title"] { min-width: 200px; }
+  #topicsTable [data-topic-field="lastReview"] { width: 110px; }
+  #topicsTable [data-topic-field="edd"] { width: 145px; }
   #topicsTable .review-recent { color: var(--status-green); }
   #topicsTable .review-aging { color: var(--status-amber); }
   #topicsTable .review-old { color: var(--danger); }
@@ -554,6 +557,7 @@
     tr:not(.prefix-header) td > input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; }
     tr:not(.prefix-header) td > .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
     .remarks-input, .remarks-input[data-field="remarks"] { min-width: 0 !important; font-size: 16px; border-color: var(--border); }
+    #topicsTable [data-topic-field="lastReview"], #topicsTable [data-topic-field="edd"] { width: 100%; }
     .action-owner-input, .status-select { width: 100%; max-width: none; }
     .prefix-header td { display: block; }
 
@@ -1850,6 +1854,7 @@
           populateActionOwnerOptions(control, topic.actionOwner);
         } else {
           control = document.createElement(field === 'title' || field === 'remarks' ? 'textarea' : 'input');
+          const draft = topicDrafts.find(item => item.topicId === topic.id && item.field === field);
           if (field === 'title' || field === 'remarks') {
             control.className = 'remarks-input';
             control.rows = 2;
@@ -1857,13 +1862,14 @@
             control.type = 'text';
             control.className = 'remarks-input';
           } else {
-            control.type = 'text';
-            control.inputMode = 'numeric';
-            control.placeholder = 'YYYY-MM-DD';
+            control.type = field === 'edd' && !(draft && draft.value && reviewAge(draft.value) === null) ? 'date' : 'text';
+            if (control.type === 'text') {
+              control.inputMode = 'numeric';
+              control.placeholder = 'YYYY-MM-DD';
+            }
             control.className = 'date-input';
             control.dataset.field = field;
           }
-          const draft = topicDrafts.find(item => item.topicId === topic.id && item.field === field);
           control.value = draft ? draft.value : topic[field];
           if (draft) control.setAttribute('aria-invalid', 'true');
         }
@@ -1955,6 +1961,10 @@
       }
     }
     if (changed || oldDraft) saveData();
+    if (field === 'edd' && control.type !== 'date') {
+      control.type = 'date';
+      control.value = value;
+    }
     if (finish && field === 'project') control.value = value;
     if (finish && field === 'title') control.value = value;
     if (finish && (field === 'project' || field === 'actionOwner')) {

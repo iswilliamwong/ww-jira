@@ -39,9 +39,10 @@ Removing a name does not change existing tickets. The list is included in sync
 and JSON backups.
 
 **Discussion topics** are stored with tickets and included in GitHub sync,
-browser recovery and JSON backups. Edit fields directly in the table; invalid
-drafts remain in browser recovery and JSON backups and must be fixed before
-syncing. Convert a topic by entering its Jira ticket ID; its title, priority,
+browser recovery and JSON backups. Edit fields directly in the table, using the
+date picker for EDD; invalid drafts remain in browser recovery and JSON backups
+and must be fixed before syncing. Convert a topic by entering its Jira ticket
+ID; its title, priority,
 owner, dates and remarks carry over, and the original topic details remain
 attached to the ticket. Duplicate ticket IDs are rejected. Filters keep their
 membership during edits until changed or re-applied.
