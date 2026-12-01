@@ -356,7 +356,9 @@
     font-family: inherit;
   }
   .remarks-input:hover { border-color: var(--border); }
-  .remarks-input[data-field="remarks"] { min-width: 200px; }
+  .remarks-input[data-field="desc"], .remarks-input[data-field="remarks"] { min-width: 140px; }
+  .ticket-remarks { display: flex; align-items: flex-start; gap: 4px; }
+  .ticket-remarks .remarks-input { flex: 1; min-width: 140px; }
   .remarks-input:focus {
     outline: none;
     border-color: var(--text-primary);
@@ -507,14 +509,22 @@
   .view-tabs .btn:not(.btn-primary) { border-color: var(--view-accent); }
   .topic-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .topic-controls .search { min-width: 220px; }
-  #topicsTable td { vertical-align: middle; }
-  #topicsTable [data-topic-field="title"] { min-width: 200px; }
-  #topicsTable [data-topic-field="remarks"] { min-width: 300px; }
+  #topicsTable td { vertical-align: top; }
+  #topicsTable [data-topic-field="title"] { min-width: 140px; }
+  #topicsTable [data-topic-field="project"] { width: 80px; }
+  #topicsTable [data-topic-field="remarks"] { min-width: 160px; }
   #topicsTable [data-topic-field="lastReview"] { width: 110px; }
-  #topicsTable [data-topic-field="edd"] { width: 145px; }
+  #topicsTable [data-topic-field="edd"], #ticketsView .date-input { width: 135px; }
+  .topic-actions summary { cursor: pointer; color: var(--view-accent); font-size: 13px; white-space: nowrap; }
+  .topic-actions .btn { display: block; margin-top: 4px; white-space: nowrap; }
   #topicsTable .review-recent { color: var(--status-green); }
   #topicsTable .review-aging { color: var(--status-amber); }
   #topicsTable .review-old { color: var(--danger); }
+
+  @media (min-width: 701px) {
+    #ticketsView th, #ticketsView td, #topicsTable th, #topicsTable td { padding: 6px; }
+    #ticketsView th, #topicsTable th { white-space: normal; }
+  }
 
   @media (max-width: 700px) {
     body { padding: 12px; }
@@ -552,13 +562,19 @@
       font-size: 12px;
       color: var(--view-accent);
     }
+    tr:not(.prefix-header) td[data-label="Topic"],
+    tr:not(.prefix-header) td[data-label="Description"],
+    tr:not(.prefix-header) td[data-label="Remarks"] { align-items: flex-start; }
     tr:not(.prefix-header) td.ticket-id { font-size: 15px; font-weight: 600; }
     tr:not(.prefix-header) td.ticket-id::before { content: none; }
     tr:not(.prefix-header) td > * { flex: 1 1 auto; min-width: 0; }
     tr:not(.prefix-header) td > input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; }
     tr:not(.prefix-header) td > .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
     .remarks-input, .remarks-input[data-field="remarks"] { min-width: 0 !important; font-size: 16px; border-color: var(--border); }
-    #topicsTable [data-topic-field="lastReview"], #topicsTable [data-topic-field="edd"] { width: 100%; }
+    .ticket-remarks .remarks-input { min-width: 0; }
+    .ticket-remarks .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
+    #topicsTable [data-topic-field="project"], #topicsTable [data-topic-field="lastReview"],
+    #topicsTable [data-topic-field="edd"], #ticketsView .date-input { width: 100%; }
     .action-owner-input, .status-select { width: 100%; max-width: none; }
     .prefix-header td { display: block; }
 
@@ -1784,6 +1800,21 @@
   let convertingTopicId = null;
   let convertingTopicBase = '';
   let topicFilterResults = null;
+
+  function resizeTableTextarea(control) {
+    if (!control.offsetWidth) return;
+    control.style.height = 'auto';
+    control.style.height = (control.scrollHeight + control.offsetHeight - control.clientHeight) + 'px';
+  }
+
+  function resizeTableTextareas() {
+    document.querySelectorAll('#tbody textarea, #topicsBody textarea').forEach(resizeTableTextarea);
+  }
+  window.addEventListener('resize', resizeTableTextareas);
+  ['tbody', 'topicsBody'].forEach(id => document.getElementById(id).addEventListener('input', event => {
+    if (event.target instanceof HTMLTextAreaElement) resizeTableTextarea(event.target);
+  }));
+
   function fillTopicSelect(id, firstLabel, values, selected) {
     const select = document.getElementById(id);
     select.replaceChildren(...[{ value: '', label: firstLabel }, ...values].map(item => {
@@ -1858,7 +1889,7 @@
           const draft = topicDrafts.find(item => item.topicId === topic.id && item.field === field);
           if (field === 'title' || field === 'remarks') {
             control.className = 'remarks-input';
-            control.rows = field === 'remarks' ? 3 : 2;
+            control.rows = 2;
           } else if (field === 'project') {
             control.type = 'text';
             control.className = 'remarks-input';
@@ -1883,6 +1914,13 @@
       });
       const actions = document.createElement('td');
       actions.dataset.label = 'Actions';
+      const actionMenu = document.createElement('details');
+      actionMenu.className = 'topic-actions';
+      actionMenu.addEventListener('toggle', resizeTableTextareas);
+      const actionSummary = document.createElement('summary');
+      actionSummary.textContent = 'Actions';
+      actionSummary.setAttribute('aria-label', 'Actions for ' + topic.title);
+      actionMenu.appendChild(actionSummary);
       [['Edit', () => {
         if (topicDrafts.some(draft => draft.topicId === topic.id)) { showToast('Fix invalid fields before opening the topic editor'); return; }
         openTopic(topic);
@@ -1904,15 +1942,17 @@
         button.type = 'button';
         button.className = label === 'Delete' ? 'btn btn-danger' : 'btn';
         button.textContent = label;
-        button.addEventListener('click', action);
-        actions.appendChild(button);
+        button.addEventListener('click', () => { actionMenu.open = false; action(); });
+        actionMenu.appendChild(button);
       });
+      actions.appendChild(actionMenu);
       row.appendChild(actions);
       return row;
     }));
     document.getElementById('topicCount').textContent = visible.length;
     document.getElementById('topicsEmpty').classList.toggle('hidden', visible.length > 0);
     updateReviewColors();
+    resizeTableTextareas();
   }
 
   function updateTopicField(id, control, finish = false) {
@@ -1948,6 +1988,13 @@
     const changed = topic[field] !== value;
     if (changed) {
       topic[field] = value;
+      if (field === 'title') {
+        const row = control.closest('tr');
+        row.querySelectorAll('[data-topic-field]').forEach(input => {
+          input.setAttribute('aria-label', input.closest('td').dataset.label + ' for ' + value);
+        });
+        row.querySelector('.topic-actions summary').setAttribute('aria-label', 'Actions for ' + value);
+      }
       if (['status', 'priority', 'edd'].includes(field)) {
         topic.lastReview = localDateIso();
         const review = control.closest('tr').querySelector('[data-topic-field="lastReview"]');
@@ -2002,6 +2049,7 @@
       document.getElementById(id).setAttribute('aria-pressed', String(active));
     });
     if (topics) renderTopics();
+    else resizeTableTextareas();
   }
   ['topicSearch', 'topicStatusFilter', 'topicPriorityFilter', 'topicOwnerFilter', 'topicProjectFilter'].forEach(id => {
     document.getElementById(id).addEventListener(id === 'topicSearch' ? 'input' : 'change', () => { renderTopics(true); saveViewState(); });
@@ -2451,7 +2499,6 @@
           description.dataset.field = 'desc';
           description.dataset.id = id;
           description.rows = 2;
-          description.style.minWidth = '200px';
           description.value = t.desc || '';
           if (t.discussionTopic) {
             description.title = 'Converted from discussion: ' + t.discussionTopic.status +
@@ -2511,7 +2558,10 @@
           remove.title = 'Delete ticket ' + id;
           remove.setAttribute('aria-label', 'Delete ticket ' + id);
           remove.textContent = '×';
-          remarksCell.append(remarks, remove);
+          const remarksContent = document.createElement('div');
+          remarksContent.className = 'ticket-remarks';
+          remarksContent.append(remarks, remove);
+          remarksCell.appendChild(remarksContent);
           row.appendChild(remarksCell);
           rows.appendChild(row);
         });
@@ -2519,6 +2569,7 @@
     });
 
     tbody.replaceChildren(rows);
+    resizeTableTextareas();
     document.getElementById('filteredJiraIds').textContent = filteredIds.length ? filteredIds.join(', ') : 'No matching tickets.';
     updateReviewColors();
     document.getElementById('filteredCount').textContent = filteredCount;

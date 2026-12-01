@@ -42,10 +42,10 @@ and JSON backups.
 browser recovery and JSON backups. Edit fields directly in the table, using the
 date picker for EDD; invalid drafts remain in browser recovery and JSON backups
 and must be fixed before syncing. Convert a topic by entering its Jira ticket
-ID; its title, priority,
-owner, dates and remarks carry over, and the original topic details remain
-attached to the ticket. Duplicate ticket IDs are rejected. Filters keep their
-membership during edits until changed or re-applied.
+ID from its Actions menu; its title, priority, owner, dates and remarks carry
+over, and the original topic details remain attached to the ticket. Duplicate
+ticket IDs are rejected. Filters keep their membership during edits until
+changed or re-applied.
 
 Discussion priority uses snapshot version 3. Older tracker versions reject
 these snapshots rather than overwrite topics or priority; refresh older tabs
