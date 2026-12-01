@@ -509,6 +509,7 @@
   .topic-controls .search { min-width: 220px; }
   #topicsTable td { vertical-align: middle; }
   #topicsTable [data-topic-field="title"] { min-width: 200px; }
+  #topicsTable [data-topic-field="remarks"] { min-width: 300px; }
   #topicsTable [data-topic-field="lastReview"] { width: 110px; }
   #topicsTable [data-topic-field="edd"] { width: 145px; }
   #topicsTable .review-recent { color: var(--status-green); }
@@ -1857,7 +1858,7 @@
           const draft = topicDrafts.find(item => item.topicId === topic.id && item.field === field);
           if (field === 'title' || field === 'remarks') {
             control.className = 'remarks-input';
-            control.rows = 2;
+            control.rows = field === 'remarks' ? 3 : 2;
           } else if (field === 'project') {
             control.type = 'text';
             control.className = 'remarks-input';
