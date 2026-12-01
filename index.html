@@ -60,6 +60,16 @@
     padding: 20px;
     max-width: 1400px;
     margin: 0 auto;
+    --view-accent: #0057b8;
+    --view-accent-text: #ffffff;
+  }
+  body[data-view="discussion"] {
+    --view-accent: #176b36;
+    --view-accent-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { --view-accent: #84beff; --view-accent-text: #102237; }
+    body[data-view="discussion"] { --view-accent: #82d9a1; --view-accent-text: #102b1b; }
   }
   button, input, select, textarea { font: inherit; color: inherit; }
 
@@ -71,12 +81,12 @@
     gap: 12px;
     margin-bottom: 20px;
     padding-bottom: 16px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 2px solid var(--view-accent);
   }
   .header h1 {
     font-size: 20px;
     font-weight: 600;
-    color: var(--text-primary);
+    color: var(--view-accent);
   }
   .header .subtitle {
     font-size: 13px;
@@ -196,11 +206,11 @@
   }
   .btn:hover { background: var(--surface-raised); }
   .btn-primary {
-    background: var(--text-primary);
-    color: var(--bg);
-    border-color: var(--text-primary);
+    background: var(--view-accent);
+    color: var(--view-accent-text);
+    border-color: var(--view-accent);
   }
-  .btn-primary:hover { opacity: 0.85; background: var(--text-primary); }
+  .btn-primary:hover { filter: brightness(0.94); background: var(--view-accent); }
   .btn-danger {
     color: var(--danger);
     border-color: var(--danger);
@@ -490,6 +500,7 @@
     gap: 8px;
   }
   .view-tabs { display: flex; gap: 8px; margin: 16px 0; }
+  .view-tabs .btn:not(.btn-primary) { border-color: var(--view-accent); }
   .topic-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .topic-controls .search { min-width: 220px; }
   #topicsTable td { vertical-align: middle; }
@@ -548,7 +559,7 @@
   }
 </style>
 </head>
-<body>
+<body data-view="jira">
 
 <div class="header">
   <div>
@@ -1833,6 +1844,7 @@
   document.getElementById('ticketsTab').addEventListener('click', () => setTrackerView(false));
   document.getElementById('topicsTab').addEventListener('click', () => setTrackerView(true));
   function setTrackerView(topics) {
+    document.body.dataset.view = topics ? 'discussion' : 'jira';
     document.getElementById('ticketsView').classList.toggle('hidden', topics);
     document.getElementById('topicsView').classList.toggle('hidden', !topics);
     document.querySelectorAll('.jira-only, #hideDoneBtn, #headerStats').forEach(element => element.classList.toggle('hidden', topics));
