@@ -67,9 +67,9 @@ to reveal them. The Action owner filter supports multiple owners and unassigned
 tickets. When filters are active, ticket membership stays fixed during edits.
 Change, reset, or re-apply filters to recalculate it.
 
-Search, status, Jira Project and Action owner filters stay visible. Open
-**More filters** for type, priority, FO Dashboard and date filters; its active
-count includes filters inside the collapsed section. Export, backup, view and
+Search, status, Jira Project, Action owner and EDD month filters stay visible.
+Open **More filters** for type, priority, FO Dashboard and Last review filters;
+its active count includes filters inside the collapsed section. Export, backup, view and
 connection controls remain available under **Tools & settings**.
 An empty tracker offers add, import and connect actions; when loaded items are
 hidden by filters, **Reset filters** shows them again without changing data.

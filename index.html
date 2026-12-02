@@ -656,6 +656,13 @@
   <details class="multi-filter" id="statusFilter"><summary class="select">All statuses</summary><div class="multi-options" role="group" aria-label="Status filter"></div></details>
   <details class="multi-filter" id="prefixFilter"><summary class="select">All Jira Projects</summary><div class="multi-options" role="group" aria-label="Jira Project filter"></div></details>
   <details class="multi-filter" id="actionOwnerFilter"><summary class="select">All action owners</summary><div class="multi-options" role="group" aria-label="Action owner filter"></div></details>
+  <div class="edd-month-group" role="group" aria-label="EDD month filter">
+    <label class="date-range" for="eddMonthFilter">EDD month
+      <input type="month" class="date-input" id="eddMonthFilter">
+    </label>
+    <button class="btn" id="clearEddMonth">Clear EDD month</button>
+    <button class="btn" id="withoutEddBtn" aria-pressed="false" title="Show only tickets with no EDD">Without EDD</button>
+  </div>
   <details class="toolbar-disclosure" id="moreFilters">
   <summary id="moreFiltersSummary">More filters</summary>
   <div class="disclosure-content">
@@ -667,13 +674,6 @@
     <option value="yes">FO Dashboard: Yes</option>
     <option value="no">FO Dashboard: No</option>
   </select>
-  <div class="edd-month-group" role="group" aria-label="EDD month filter">
-    <label class="date-range" for="eddMonthFilter">EDD month
-      <input type="month" class="date-input" id="eddMonthFilter">
-    </label>
-    <button class="btn" id="clearEddMonth">Clear EDD month</button>
-    <button class="btn" id="withoutEddBtn" aria-pressed="false" title="Show only tickets with no EDD">Without EDD</button>
-  </div>
   <select class="select" id="reviewColorFilter" aria-label="Last review color filter">
     <option value="">Last review: All</option>
     <option value="green">Green (0–5 days)</option>
@@ -2697,8 +2697,8 @@
     document.getElementById('filteredCount').textContent = filteredCount;
     document.getElementById('filteredTotalCount').textContent = tickets.length;
     renderEmptyState('emptyState', tickets.length, filteredCount);
-    const extraFilters = [typeFilter.length, priorityFilter.length, foDashboardFilter, eddMonthFilter,
-      withoutEdd, reviewColorFilter, lastUpdateFrom, lastUpdateTo].filter(Boolean).length;
+    const extraFilters = [typeFilter.length, priorityFilter.length, foDashboardFilter,
+      reviewColorFilter, lastUpdateFrom, lastUpdateTo].filter(Boolean).length;
     document.getElementById('moreFiltersSummary').textContent = 'More filters' + (extraFilters ? ' (' + extraFilters + ' active)' : '');
 
     tbody.querySelectorAll('.prefix-toggle').forEach(button => {
