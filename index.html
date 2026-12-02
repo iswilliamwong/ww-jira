@@ -12,8 +12,8 @@
     --border: #e0e0e0;
     --text-primary: #1a1a1a;
     --text-secondary: #555555;
-    --text-tertiary: #888888;
-    --text-quaternary: #aaaaaa;
+    --text-tertiary: #666666;
+    --text-quaternary: #707070;
     --accent: #0066cc;
     --danger: #cc0000;
     --positive: #00aa44;
@@ -37,8 +37,8 @@
       --border: #3a3a3a;
       --text-primary: #e8e8e8;
       --text-secondary: #aaaaaa;
-      --text-tertiary: #888888;
-      --text-quaternary: #666666;
+      --text-tertiary: #aaaaaa;
+      --text-quaternary: #a0a0a0;
       --accent: #4d9fff;
       --danger: #ff5555;
       --positive: #44cc77;
@@ -72,6 +72,7 @@
     body[data-view="discussion"] { --view-accent: #82d9a1; --view-accent-text: #102b1b; }
   }
   button, input, select, textarea { font: inherit; color: inherit; }
+  input::placeholder, textarea::placeholder { color: var(--text-tertiary); opacity: 1; }
 
   .header {
     display: flex;
@@ -84,7 +85,7 @@
     border-bottom: 2px solid var(--view-accent);
   }
   .header h1 {
-    font-size: 20px;
+    font-size: 24px;
     font-weight: 600;
     color: var(--view-accent);
   }
@@ -129,15 +130,42 @@
   .toolbar-label {
     flex: 0 0 100%;
     color: var(--text-tertiary);
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
   .toolbar-hint {
     font-size: 12px;
     color: var(--text-secondary);
   }
+  .toolbar-actions, .disclosure-content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .toolbar-disclosure > summary {
+    width: fit-content;
+    padding: 8px 0;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .toolbar-disclosure > summary:focus-visible { outline: 2px solid var(--view-accent); outline-offset: 2px; }
+  .toolbar-disclosure[open] > summary { margin-bottom: 8px; }
+  #moreFilters { flex-basis: 100%; }
+  #managementTools > .toolbar-group { margin-bottom: 12px; }
+  #githubPanel { margin-bottom: 12px; }
+  .danger-zone {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    margin-top: 8px;
+  }
+  .danger-zone p { color: var(--text-secondary); font-size: 13px; max-width: 65ch; }
   .search {
     padding: 8px 12px;
     border: 1px solid var(--border);
@@ -226,12 +254,12 @@
     background: var(--surface);
   }
   .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 10%, var(--bg)); }
-  #resetFiltersBtn {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: var(--bg);
+  .btn-neutral {
+    background: var(--bg);
+    border-color: var(--border);
+    color: var(--text-secondary);
   }
-  #resetFiltersBtn:hover { background: var(--danger); opacity: 0.85; }
+  .btn-neutral:hover:not(:disabled) { background: var(--surface); }
 
   .table-wrap {
     border: 1px solid color-mix(in srgb, var(--view-accent) 35%, var(--border));
@@ -383,10 +411,13 @@
   .date-input.review-old { color: var(--danger); border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
 
   .empty {
-    padding: 40px;
+    padding: 48px 24px;
     text-align: center;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
+  .empty h2 { font-size: 20px; font-weight: 600; color: var(--text-primary); margin-bottom: 8px; }
+  .empty p { max-width: 60ch; margin: 0 auto; }
+  .empty-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 
   .toast {
     position: fixed;
@@ -540,9 +571,19 @@
     .toolbar-group > .multi-filter, .toolbar-group > .edd-month-group,
     .toolbar-group > .date-range { flex: 1 1 100%; min-width: 0; }
     .toolbar-group > .multi-filter > summary { display: block; }
+    .disclosure-content > .multi-filter, .disclosure-content > .select,
+    .disclosure-content > .edd-month-group, .disclosure-content > .date-range { flex: 1 1 100%; min-width: 0; }
+    .disclosure-content > .multi-filter > summary { display: block; }
+    .toolbar-actions > .btn { flex: 1 1 auto; }
+    .topic-controls > * { flex: 1 1 100%; min-width: 0; }
+    .topic-controls .search { min-width: 0; }
+    .empty { padding: 32px 12px; }
+    .empty-actions { flex-direction: column; }
+    .danger-zone .btn { white-space: normal; }
     .edd-month-group, .date-range { flex-wrap: wrap; }
     .btn, .select, .search, .date-input, .form-group input,
-    .form-group select, .form-group textarea { min-height: 40px; font-size: 16px; }
+    .form-group select, .form-group textarea { min-height: 44px; font-size: 16px; }
+    .toolbar-disclosure > summary { min-height: 44px; }
     .multi-options { max-width: calc(100vw - 48px); min-width: 0; width: 100%; }
     .multi-options label { white-space: normal; }
 
@@ -600,7 +641,7 @@
   <div class="header-actions">
     <div class="header-stats" id="headerStats"></div>
     <button class="btn" id="reapplyFiltersBtn">Re-apply filters</button>
-    <button class="btn" id="resetFiltersBtn">Reset filters</button>
+    <button class="btn btn-neutral" id="resetFiltersBtn">Reset filters</button>
     <button class="btn btn-primary" id="hideDoneBtn" title="Hides Completed, KIV and Cancelled tickets" aria-pressed="true">Show done</button>
   </div>
 </div>
@@ -611,12 +652,14 @@
 </nav>
 <div class="toolbar">
   <div class="toolbar-group jira-only" role="group" aria-label="Filters">
-  <span class="toolbar-label">Filters</span>
-  <input type="text" class="search" id="search" placeholder="Search ticket, description, owner, remarks…">
+  <input type="text" class="search" id="search" aria-label="Search tickets" placeholder="Search ticket, description, owner, remarks…">
   <details class="multi-filter" id="statusFilter"><summary class="select">All statuses</summary><div class="multi-options" role="group" aria-label="Status filter"></div></details>
   <details class="multi-filter" id="prefixFilter"><summary class="select">All Jira Projects</summary><div class="multi-options" role="group" aria-label="Jira Project filter"></div></details>
-  <details class="multi-filter" id="typeFilter"><summary class="select">All types</summary><div class="multi-options" role="group" aria-label="Type filter"></div></details>
   <details class="multi-filter" id="actionOwnerFilter"><summary class="select">All action owners</summary><div class="multi-options" role="group" aria-label="Action owner filter"></div></details>
+  <details class="toolbar-disclosure" id="moreFilters">
+  <summary id="moreFiltersSummary">More filters</summary>
+  <div class="disclosure-content">
+  <details class="multi-filter" id="typeFilter"><summary class="select">All types</summary><div class="multi-options" role="group" aria-label="Type filter"></div></details>
   <details class="multi-filter" id="priorityFilter"><summary class="select">All priorities</summary><div class="multi-options" role="group" aria-label="Priority filter"></div></details>
   <span class="toolbar-hint">Select multiple values; no selections means all.</span>
   <select class="select" id="foDashboardFilter" aria-label="FO Dashboard filter">
@@ -646,6 +689,15 @@
     <span class="filter-error hidden" id="lastUpdateError" role="alert">From date must be on or before To date.</span>
   </div>
   </div>
+  </details>
+  </div>
+  <div class="toolbar-actions">
+    <button class="btn btn-primary jira-only" id="addTicketBtn">+ Add ticket</button>
+    <button class="btn btn-primary discussion-only hidden" id="addTopic">+ Add topic</button>
+    <button class="btn" id="importBtn">Import</button>
+  </div>
+  <details class="toolbar-disclosure" id="managementTools">
+  <summary>Tools &amp; settings</summary>
   <div class="toolbar-group" role="group" aria-label="View">
   <span class="toolbar-label">View</span>
   <button class="btn" id="expandAll">Expand all</button>
@@ -662,38 +714,41 @@
   </div>
   <div class="toolbar-group" role="group" aria-label="Data">
   <span class="toolbar-label">Data</span>
-  <button class="btn btn-primary jira-only" id="addTicketBtn">+ Add ticket</button>
-  <button class="btn btn-primary discussion-only hidden" id="addTopic">+ Add topic</button>
   <button class="btn" id="copyFilteredIdsBtn">Copy filtered IDs</button>
   <button class="btn" id="exportBtn">Export markdown</button>
   <button class="btn" id="exportFilteredBtn">Export filtered markdown</button>
   <button class="btn" id="exportJsonBtn">Backup JSON</button>
-  <button class="btn" id="importBtn">Import</button>
   </div>
   <div class="toolbar-group" id="htmlSaveControls" role="group" aria-label="HTML file">
   <span class="toolbar-label">HTML file</span>
   <button class="btn" id="copyFolderPathBtn" title="Copy the folder of the HTML file open in this tab.">Copy folder path</button>
   <button class="btn" id="toggleFolderPathBtn" aria-controls="folderPathPanel" aria-expanded="false">Show HTML folder</button>
   </div>
+  <details class="toolbar-disclosure" id="githubPanel">
+  <summary>GitHub sync</summary>
   <div class="toolbar-group" role="group" aria-label="GitHub sync">
-  <span class="toolbar-label">GitHub sync</span>
   <input class="search" id="githubToken" type="password" autocomplete="off" placeholder="Fine-grained GitHub token" aria-label="GitHub token">
   <label><input id="rememberGithub" type="checkbox"> Remember token on this browser</label>
   <button class="btn" id="connectGithub">Connect &amp; load</button>
   <button class="btn" id="syncGithub" disabled>Sync to GitHub</button>
   <button class="btn" id="checkGithubUpdates" disabled>Check for updates</button>
   <button class="btn hidden" id="loadGithubUpdates">Load GitHub updates</button>
-  <button class="btn btn-danger" id="resetBrowserData">Reset browser data &amp; reload</button>
   <button class="btn" id="disconnectGithub">Disconnect</button>
   <button class="btn hidden" id="exportConflictBackup">Download local recovery</button>
   <span class="toolbar-hint">Fine-grained token: private ww-jira-data, Contents read/write. Remember only on a trusted device.</span>
+  <div class="danger-zone">
+    <button class="btn btn-danger" id="resetBrowserData" aria-describedby="resetBrowserHelp">Reset browser data &amp; reload</button>
+    <p id="resetBrowserHelp">Replaces browser data with GitHub data and deletes local recovery copies. Back up local changes first.</p>
   </div>
+  </div>
+  </details>
   <div class="toolbar-group" role="group" aria-label="Jira links">
   <label for="jiraBase">Jira browse URL</label>
   <input class="search" id="jiraBase" type="url" placeholder="https://your-jira.example/browse/">
   <button class="btn" id="saveJiraBase">Save URL</button>
   <span class="filter-error" id="jiraLinkStatus" role="status" aria-live="polite"></span>
   </div>
+  </details>
 </div>
 <div class="save-status" id="githubStatus" role="status" aria-live="polite">
   <div class="github-status-line">
@@ -739,7 +794,7 @@
     </thead>
     <tbody id="tbody"></tbody>
   </table>
-  <div class="empty hidden" id="emptyState">No tickets match your filters.</div>
+  <div class="empty hidden" id="emptyState"></div>
 </div>
 </section>
 
@@ -757,7 +812,7 @@
       <thead><tr><th>Topic</th><th>Jira Project</th><th>Priority</th><th>Status</th><th>Action owner</th><th>Last review</th><th>EDD</th><th>Remarks</th><th>Actions</th></tr></thead>
       <tbody id="topicsBody"></tbody>
     </table>
-    <div class="empty hidden" id="topicsEmpty">No topics match your filters.</div>
+    <div class="empty hidden" id="topicsEmpty"></div>
   </div>
 </section>
 
@@ -1973,7 +2028,7 @@
       return row;
     }));
     document.getElementById('topicCount').textContent = visible.length;
-    document.getElementById('topicsEmpty').classList.toggle('hidden', visible.length > 0);
+    renderEmptyState('topicsEmpty', discussionTopics.length, visible.length, true);
     updateReviewColors();
     resizeTableTextareas();
   }
@@ -2449,6 +2504,45 @@
     return select;
   }
 
+  function renderEmptyState(id, total, visible, topics = false) {
+    const root = document.getElementById(id);
+    root.classList.toggle('hidden', visible > 0);
+    if (visible > 0) return;
+    const heading = document.createElement('h2');
+    const description = document.createElement('p');
+    const actions = document.createElement('div');
+    actions.className = 'empty-actions';
+    const noun = topics ? 'topics' : 'tickets';
+    heading.textContent = total ? 'No ' + noun + ' match your filters' : 'No ' + noun + ' loaded';
+    description.textContent = total
+      ? 'Try another search or reset filters to show all ' + total + ' ' + noun + '.'
+      : 'Add ' + (topics ? 'a topic' : 'a ticket') + ', import a backup, or connect to GitHub to load saved data.';
+    function addAction(label, className, action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn ' + className;
+      button.textContent = label;
+      button.addEventListener('click', action);
+      actions.appendChild(button);
+    }
+    if (total) {
+      addAction('Reset filters', 'btn-neutral', () => {
+        document.getElementById('resetFiltersBtn').click();
+        document.getElementById(topics ? 'topicSearch' : 'search').focus();
+      });
+    } else {
+      addAction(topics ? 'Add topic' : 'Add ticket', 'btn-primary',
+        () => document.getElementById(topics ? 'addTopic' : 'addTicketBtn').click());
+      addAction('Import', '', () => document.getElementById('importBtn').click());
+      addAction('Connect to GitHub', '', () => {
+        document.getElementById('managementTools').open = true;
+        document.getElementById('githubPanel').open = true;
+        document.getElementById('githubToken').focus();
+      });
+    }
+    root.replaceChildren(heading, description, actions);
+  }
+
   function render() {
     renderStats();
     renderFilters();
@@ -2602,7 +2696,10 @@
     updateReviewColors();
     document.getElementById('filteredCount').textContent = filteredCount;
     document.getElementById('filteredTotalCount').textContent = tickets.length;
-    document.getElementById('emptyState').classList.toggle('hidden', filteredCount > 0);
+    renderEmptyState('emptyState', tickets.length, filteredCount);
+    const extraFilters = [typeFilter.length, priorityFilter.length, foDashboardFilter, eddMonthFilter,
+      withoutEdd, reviewColorFilter, lastUpdateFrom, lastUpdateTo].filter(Boolean).length;
+    document.getElementById('moreFiltersSummary').textContent = 'More filters' + (extraFilters ? ' (' + extraFilters + ' active)' : '');
 
     tbody.querySelectorAll('.prefix-toggle').forEach(button => {
       button.addEventListener('click', () => {
