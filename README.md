@@ -180,4 +180,27 @@ including GitHub reads and writes; no private repository data or token is needed
 They cover configuration CRUD and reference guards, defaults and Done behavior,
 priority ranking, cross-device sync and conflicts, backup/import/recovery,
 legacy formats, malformed config rejection, desktop/mobile layouts, and ticket
-and topic reordering.
+and topic reordering, bounded long-text editors, and batched layout on tab switches.
+
+The opt-in Jira switch benchmark uses 50, 100 and 200 synthetic tickets across
+five projects, with 80% containing 20-line descriptions and remarks (2,260
+characters each), plus 20 discussion topics. It intercepts all network traffic
+and uses fresh browser storage. At both 1400px and 390px widths it discards one
+warm-up switch and reports five samples and their median. Timing starts at the
+actual Jira button click and ends after two animation frames, a subsequent task,
+and checking that every editor is visible and sized; it includes rendering, not
+just scheduling. Chromium layout counts and durations help detect forced reflows.
+
+In PowerShell:
+
+```powershell
+$env:TRACKER_BENCHMARK = '1'
+npm.cmd test -- --grep 'Jira switch benchmark' --workers=1 --reporter=line
+Remove-Item Env:\TRACKER_BENCHMARK
+```
+
+Set `TRACKER_BENCHMARK_HTML` to an absolute path to a baseline HTML copy to
+compare the same fixtures against an earlier version. `TRACKER_CPU_RATE=4`
+optionally adds Chromium CPU throttling; the default is unthrottled. Run
+comparisons sequentially on the same machine without other test runs. These are
+local headless-browser measurements, not real-device or production INP results.

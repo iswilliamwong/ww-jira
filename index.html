@@ -2178,35 +2178,50 @@
   }
 
   function resizeTableTextarea(control) {
-    if (!control.offsetWidth) return;
-    const scrollTop = control.scrollTop;
-    const style = getComputedStyle(control);
-    const lineHeight = parseFloat(style.lineHeight);
-    const inset = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) +
-      parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
-    const collapsedHeight = lineHeight * 4 + inset;
-    // Measure without a scrollbar so wrapping at the four-line boundary is stable.
-    control.style.maxHeight = 'none';
-    control.style.overflowY = 'hidden';
-    control.style.height = 'auto';
-    const fullHeight = control.scrollHeight + control.offsetHeight - control.clientHeight;
-    const long = fullHeight > collapsedHeight + 1;
-    if (!long) expandedTextFields.delete(control.id);
-    const expanded = expandedTextFields.has(control.id);
-    const limit = expanded ? Math.max(collapsedHeight, Math.min(lineHeight * 12 + inset, window.innerHeight * .45)) : collapsedHeight;
-    control.style.maxHeight = limit + 'px';
-    control.style.height = Math.min(fullHeight, limit) + 'px';
-    control.style.overflowY = 'auto';
-    control.scrollTop = scrollTop;
-    const toggle = control.nextElementSibling;
-    toggle.hidden = !long;
-    toggle.textContent = expanded ? 'Collapse' : 'Expand';
-    toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.setAttribute('aria-label', toggle.textContent + ' ' + control.getAttribute('aria-label'));
+    sizeTableTextareas([control]);
+  }
+
+  function sizeTableTextareas(controls) {
+    const measurements = Array.from(controls).filter(control => control.offsetWidth).map(control => {
+      const style = getComputedStyle(control);
+      const lineHeight = parseFloat(style.lineHeight);
+      const inset = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) +
+        parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+      return { control, lineHeight, inset, scrollTop: control.scrollTop };
+    });
+    // Batch writes and reads: measuring each editor immediately after resizing it
+    // forces the whole table to lay out again for every field.
+    measurements.forEach(({ control }) => {
+      // Measure without a scrollbar so wrapping at the four-line boundary is stable.
+      control.style.maxHeight = 'none';
+      control.style.overflowY = 'hidden';
+      control.style.height = 'auto';
+    });
+    measurements.forEach(item => {
+      const { control } = item;
+      item.fullHeight = control.scrollHeight + control.offsetHeight - control.clientHeight;
+    });
+    measurements.forEach(({ control, lineHeight, inset, fullHeight }) => {
+      const collapsedHeight = lineHeight * 4 + inset;
+      const long = fullHeight > collapsedHeight + 1;
+      if (!long) expandedTextFields.delete(control.id);
+      const expanded = expandedTextFields.has(control.id);
+      const limit = expanded ? Math.max(collapsedHeight, Math.min(lineHeight * 12 + inset, window.innerHeight * .45)) : collapsedHeight;
+      control.style.maxHeight = limit + 'px';
+      control.style.height = Math.min(fullHeight, limit) + 'px';
+      control.style.overflowY = 'auto';
+      const toggle = control.nextElementSibling;
+      toggle.hidden = !long;
+      toggle.textContent = expanded ? 'Collapse' : 'Expand';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.setAttribute('aria-label', toggle.textContent + ' ' + control.getAttribute('aria-label'));
+    });
+    // Setting scrollTop can flush layout too; restore only after all size writes.
+    measurements.forEach(({ control, scrollTop }) => { control.scrollTop = scrollTop; });
   }
 
   function resizeTableTextareas() {
-    document.querySelectorAll('#tbody textarea, #topicsBody textarea').forEach(resizeTableTextarea);
+    sizeTableTextareas(document.querySelectorAll('#tbody textarea, #topicsBody textarea'));
   }
   window.addEventListener('resize', resizeTableTextareas);
   ['tbody', 'topicsBody'].forEach(id => document.getElementById(id).addEventListener('input', event => {

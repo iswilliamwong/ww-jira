@@ -29,7 +29,7 @@ async function boot(page, tickets, options = {}) {
   await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.origin === origin) return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.origin === origin) return route.fulfill({ contentType: 'text/html', body: options.html || html });
     if (url.hostname === 'api.github.com' && options.github) {
       if (url.pathname.endsWith('/settings.json')) {
         expect(request.method()).toBe('GET');
@@ -1086,6 +1086,134 @@ test.describe('bounded long text', () => {
     await expect(title).toHaveValue(draft);
     await checkHeight(title);
   });
+
+  test('bulk sizing uses bounded layout passes when switching views', async ({ page }) => {
+    const { errors } = await boot(page, Array.from({ length: 100 }, (_, i) =>
+      ticket(i + 1, { desc: longText, remarks: i % 2 ? longText : 'Short' })));
+    const before = await saved(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    for (const previousTab of ['#topicsTab', '#configTab']) {
+      await page.locator(previousTab).click();
+      const sample = await measureJiraSwitch(page, cdp);
+      expect(sample.sizedControls).toBe(200);
+      // Detect per-field forced reflows without a machine-dependent time budget.
+      expect(sample.LayoutCount).toBeLessThan(20);
+      await checkHeight(row(page, 'TEST-1').locator('[data-field="desc"]'));
+      await expect(row(page, 'TEST-1').locator('[data-field="remarks"]').locator('..').getByRole('button')).toBeHidden();
+    }
+    expect(await saved(page)).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+
+  test('hidden views remeasure at the new viewport and resizing preserves the active editor', async ({ page }) => {
+    const { errors } = await boot(page, [ticket(1, { desc: longText }), ticket(2, { desc: 'a\nb\nc\nd' })], {
+      state: { discussionTopics: [topic('a', { title: longText, remarks: longText })] },
+    });
+    const description = row(page, 'TEST-1').locator('[data-field="desc"]');
+    const toggle = description.locator('..').getByRole('button');
+    await toggle.click();
+    await description.fill(longText + '\nUncommitted tail');
+    const before = await saved(page);
+    await description.evaluate(control => {
+      control.focus();
+      control.setSelectionRange(10, 30, 'backward');
+      control.scrollTop = 100;
+      window.dispatchEvent(new Event('resize'));
+    });
+    await expect(description).toBeFocused();
+    expect(await description.evaluate(control => ({
+      start: control.selectionStart, end: control.selectionEnd, direction: control.selectionDirection, scroll: control.scrollTop,
+    }))).toEqual({ start: 10, end: 30, direction: 'backward', scroll: 100 });
+    expect(await saved(page)).toEqual(before);
+    await expect(description).toHaveValue(longText + '\nUncommitted tail');
+    await page.locator('#configTab').click();
+    await page.setViewportSize({ width: 390, height: 568 });
+    await page.locator('#ticketsTab').click();
+    await checkHeight(description, true);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(page, 'TEST-2').locator('.long-text-toggle:visible')).toHaveCount(0);
+    expect(await description.evaluate(control => control.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    await page.locator('#topicsTab').click();
+    const title = topicRow(page, 'a').locator('[data-topic-field="title"]');
+    await checkHeight(title);
+    await title.locator('..').getByRole('button').click();
+    await page.locator('#configTab').click();
+    await page.setViewportSize({ width: 1400, height: 1000 });
+    await page.locator('#topicsTab').click();
+    await checkHeight(title, true);
+    await page.locator('#ticketsTab').click();
+    await checkHeight(description, true);
+    expect((await saved(page)).tickets[0].desc).toBe(longText + '\nUncommitted tail');
+    expect(errors).toEqual([]);
+  });
+});
+
+// Wait past paint and a subsequent task, not just the synchronous click handler.
+async function measureJiraSwitch(page, cdp) {
+  await page.evaluate(() => {
+    window.jiraSwitchFinished = new Promise(resolve => {
+      document.getElementById('ticketsTab').addEventListener('click', () => {
+        const start = performance.now();
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+          const controls = [...document.querySelectorAll('#tbody textarea')];
+          const sizedControls = controls.filter(control => control.offsetWidth && control.style.height.endsWith('px')).length;
+          resolve({
+            milliseconds: performance.now() - start,
+            sizedControls,
+          });
+        }, 0)));
+      }, { capture: true, once: true });
+    });
+  });
+  const before = await cdp.send('Performance.getMetrics');
+  await page.locator('#ticketsTab').click();
+  const result = await page.evaluate(() => window.jiraSwitchFinished);
+  const after = await cdp.send('Performance.getMetrics');
+  for (const name of ['LayoutCount', 'LayoutDuration', 'RecalcStyleCount', 'TaskDuration']) {
+    result[name] = after.metrics.find(metric => metric.name === name).value -
+      before.metrics.find(metric => metric.name === name).value;
+  }
+  return result;
+}
+
+test.describe('Jira switch benchmark', () => {
+  test.skip(!process.env.TRACKER_BENCHMARK, 'Opt-in synthetic performance measurement');
+  for (const width of [1400, 390]) {
+    for (const count of [50, 100, 200]) {
+      test(`${count} tickets at ${width}px`, async ({ page }) => {
+        test.setTimeout(180000);
+        await page.setViewportSize({ width, height: 844 });
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Performance.enable');
+        const cpuRate = Number(process.env.TRACKER_CPU_RATE || 1);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate });
+        const longText = ('Synthetic long text with wrapping and editable details. '.repeat(2) + '\n').repeat(20);
+        const tickets = Array.from({ length: count }, (_, i) => ticket(i + 1, {
+          prefix: ['ALPHA', 'BETA', 'GAMMA', 'DELTA', 'EPSILON'][i % 5],
+          desc: i % 5 ? longText : 'Short description',
+          remarks: i % 5 ? longText : 'Short remarks',
+        }));
+        const { errors } = await boot(page, tickets, {
+          html: process.env.TRACKER_BENCHMARK_HTML
+            ? fs.readFileSync(process.env.TRACKER_BENCHMARK_HTML, 'utf8') : html,
+          state: { discussionTopics: Array.from({ length: 20 }, (_, i) => topic('fixture-' + i, { remarks: longText })) },
+        });
+        const samples = [];
+        for (let run = 0; run < 6; run++) {
+          await page.locator('#topicsTab').click();
+          const sample = await measureJiraSwitch(page, cdp);
+          expect(sample.sizedControls).toBe(count * 2);
+          if (run) samples.push(sample);
+        }
+        console.log('JIRA_BENCHMARK ' + JSON.stringify({
+          count, width, cpuRate, samples,
+          medianMs: samples.map(sample => sample.milliseconds).sort((a, b) => a - b)[2],
+        }));
+        expect(errors).toEqual([]);
+      });
+    }
+  }
 });
 
 test.describe('touch', () => {
