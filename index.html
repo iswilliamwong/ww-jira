@@ -300,19 +300,19 @@
     border-bottom: 1px solid var(--border);
   }
   .ticket-id a:hover { border-bottom-color: var(--text-primary); }
-  .ticket-order { display: flex; gap: 2px; margin-top: 6px; }
-  .ticket-order button {
+  .order-controls { display: flex; gap: 2px; margin-top: 6px; }
+  .order-controls button {
     display: inline-flex; align-items: center; justify-content: center;
     width: 28px; height: 28px; padding: 0;
     border: 1px solid var(--border); border-radius: var(--radius-sm);
     background: var(--bg); color: var(--text-secondary); cursor: pointer;
   }
-  .ticket-order button:hover:not(:disabled) { color: var(--view-accent); border-color: var(--view-accent); }
-  .ticket-order button:focus-visible { outline: 2px solid var(--view-accent); outline-offset: 2px; }
-  .ticket-order button:disabled { opacity: .45; cursor: default; }
-  .ticket-order .drag-handle { cursor: grab; }
-  .ticket-order .drag-handle:active { cursor: grabbing; }
-  tr.ticket-dragging { opacity: .5; }
+  .order-controls button:hover:not(:disabled) { color: var(--view-accent); border-color: var(--view-accent); }
+  .order-controls button:focus-visible { outline: 2px solid var(--view-accent); outline-offset: 2px; }
+  .order-controls button:disabled { opacity: .45; cursor: default; }
+  .order-controls .drag-handle { cursor: grab; }
+  .order-controls .drag-handle:active { cursor: grabbing; }
+  tr.order-dragging { opacity: .5; }
   tr.drop-before td { box-shadow: inset 0 2px var(--view-accent); }
   tr.drop-after td { box-shadow: inset 0 -2px var(--view-accent); }
 
@@ -563,6 +563,8 @@
   .topic-controls .search { min-width: 220px; }
   #topicsTable td { vertical-align: top; }
   #topicsTable [data-topic-field="title"] { min-width: 140px; }
+  .topic-title { min-width: 140px; }
+  .topic-title textarea { width: 100%; }
   #topicsTable [data-topic-field="project"] { width: 80px; }
   #topicsTable [data-topic-field="remarks"] { min-width: 160px; }
   #topicsTable [data-topic-field="lastReview"] { width: 110px; }
@@ -629,8 +631,10 @@
     tr:not(.prefix-header) td[data-label="Remarks"] { align-items: flex-start; }
     tr:not(.prefix-header) td.ticket-id { font-size: 15px; font-weight: 600; }
     tr:not(.prefix-header) td.ticket-id::before { content: none; }
-    tr:not(.prefix-header) td > .ticket-order { flex: 0 0 auto; margin: 0 0 0 auto; }
-    .ticket-order button { width: 44px; height: 44px; }
+    tr:not(.prefix-header) td > .order-controls { flex: 0 0 auto; margin: 0 0 0 auto; }
+    .order-controls button { width: 44px; height: 44px; }
+    .topic-title, #topicsTable [data-topic-field="title"] { min-width: 0; }
+    .topic-title .order-controls { justify-content: flex-end; }
     tr:not(.prefix-header) td > * { flex: 1 1 auto; min-width: 0; }
     tr:not(.prefix-header) td > input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; }
     tr:not(.prefix-header) td > .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
@@ -1031,7 +1035,7 @@
   let lastUpdateFrom = '';
   let lastUpdateTo = '';
   let hideDone = true;
-  let draggedTicketId = null;
+  let draggedOrder = null;
 
   const DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
   const TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
@@ -1944,6 +1948,7 @@
   }
 
   function renderTopics(refresh = false) {
+    clearOrderDrag();
     const restored = savedTopicFilters;
     savedTopicFilters = null;
     const status = restored && TOPIC_STATUSES.includes(restored.status) ? restored.status : document.getElementById('topicStatusFilter').value;
@@ -1963,6 +1968,7 @@
     else if (refresh || topicFilterResults === null) topicFilterResults = new Set(discussionTopics.filter(matching).map(topic => topic.id));
     const visible = topicFilterResults ? discussionTopics.filter(topic => topicFilterResults.has(topic.id) ||
       topicDrafts.some(draft => draft.topicId === topic.id)) : discussionTopics;
+    const visibleIds = visible.map(topic => topic.id);
     const tbody = document.getElementById('topicsBody');
     tbody.replaceChildren(...visible.map(topic => {
       const row = document.createElement('tr');
@@ -2009,7 +2015,17 @@
         control.setAttribute('aria-label', label + ' for ' + topic.title);
         control.addEventListener('input', () => updateTopicField(topic.id, control));
         control.addEventListener('change', () => updateTopicField(topic.id, control, true));
-        cell.appendChild(control);
+        if (field === 'title') {
+          const title = document.createElement('div');
+          title.className = 'topic-title';
+          title.append(control, createOrderControls({
+            id: topic.id, label: 'topic ' + topic.title, scope: '', visibleIds,
+            kind: 'topic', onMove: reorderTopic
+          }));
+          cell.appendChild(title);
+        } else {
+          cell.appendChild(control);
+        }
         row.appendChild(cell);
       });
       const actions = document.createElement('td');
@@ -2055,6 +2071,30 @@
     resizeTableTextareas();
   }
 
+  function reorderTopic(sourceId, targetId, after = false, focusAction = 'drag') {
+    const byId = new Map(discussionTopics.map(topic => [topic.id, topic]));
+    const source = byId.get(sourceId);
+    const target = byId.get(targetId);
+    const visible = Array.from(document.querySelectorAll('#topicsBody [data-topic]'),
+      row => byId.get(row.dataset.topic)).filter(Boolean);
+    if (!source || !target || !visible.includes(source) || !visible.includes(target)) {
+      showToast('Cannot reorder: choose visible discussion topics.');
+      return;
+    }
+    if (sourceId === targetId) return;
+    const reordered = visible.filter(topic => topic !== source);
+    reordered.splice(reordered.indexOf(target) + (after ? 1 : 0), 0, source);
+    if (visible.every((topic, index) => topic === reordered[index])) return;
+    const visibleIds = new Set(visible.map(topic => topic.id));
+    let index = 0;
+    discussionTopics = discussionTopics.map(topic => visibleIds.has(topic.id) ? reordered[index++] : topic);
+    saveData();
+    renderTopics();
+    restoreOrderFocus(document.getElementById('topicsBody'), 'topic', sourceId, focusAction);
+    showToast('Topic "' + source.title + '" moved to position ' + (reordered.indexOf(source) + 1) +
+      ' of ' + reordered.length + ' visible topics.');
+  }
+
   function updateTopicField(id, control, finish = false) {
     const topic = discussionTopics.find(item => item.id === id);
     if (!topic) { showToast('This topic no longer exists'); return; }
@@ -2094,6 +2134,7 @@
           input.setAttribute('aria-label', input.closest('td').dataset.label + ' for ' + value);
         });
         row.querySelector('.topic-actions summary').setAttribute('aria-label', 'Actions for ' + value);
+        setOrderControlLabels(row.querySelector('.order-controls'), 'topic ' + value, '');
       }
       if (['status', 'priority', 'edd'].includes(field)) {
         topic.lastReview = localDateIso();
@@ -2528,49 +2569,60 @@
       .forEach((ticket, order) => { ticket.manualOrder = order; });
     saveData();
     render();
-    const row = Array.from(document.querySelectorAll('#tbody [data-ticket]'))
-      .find(element => element.dataset.ticket === sourceId);
-    const button = row && row.querySelector('[data-order-action="' + focusAction + '"]');
-    (button && !button.disabled ? button : row && row.querySelector('.drag-handle'))?.focus();
+    restoreOrderFocus(document.getElementById('tbody'), 'ticket', sourceId, focusAction);
     showToast(sourceId + ' moved to position ' + (reordered.indexOf(source) + 1) +
       ' of ' + reordered.length + ' visible tickets in ' + source.prefix + '.');
   }
 
-  function clearTicketDrag() {
-    draggedTicketId = null;
-    document.querySelectorAll('.ticket-dragging, .drop-before, .drop-after')
-      .forEach(row => row.classList.remove('ticket-dragging', 'drop-before', 'drop-after'));
+  function clearOrderDrag() {
+    draggedOrder = null;
+    document.querySelectorAll('.order-dragging, .drop-before, .drop-after')
+      .forEach(row => row.classList.remove('order-dragging', 'drop-before', 'drop-after'));
   }
 
-  function createTicketOrderControls(ticket, visible) {
-    const id = ticketId(ticket);
-    const index = visible.indexOf(ticket);
+  function restoreOrderFocus(body, attribute, id, action) {
+    const row = Array.from(body.querySelectorAll('tr[data-' + attribute + ']'))
+      .find(element => element.dataset[attribute] === id);
+    const button = row && row.querySelector('[data-order-action="' + action + '"]');
+    (button && !button.disabled ? button : row && row.querySelector('.drag-handle'))?.focus();
+  }
+
+  function setOrderControlLabels(controls, label, scope) {
+    controls.querySelectorAll('[data-order-action]').forEach(button => {
+      const action = button.dataset.orderAction;
+      const title = action === 'drag' ? 'Reorder ' + label + scope + '. Drag or use Arrow Up / Arrow Down.' :
+        'Move ' + label + ' ' + action + scope;
+      button.title = title;
+      button.setAttribute('aria-label', title);
+    });
+  }
+
+  function createOrderControls({ id, label, scope, visibleIds, kind, onMove }) {
+    const index = visibleIds.indexOf(id);
     const controls = document.createElement('span');
-    controls.className = 'ticket-order';
+    controls.className = 'order-controls';
     const handle = document.createElement('button');
     handle.type = 'button';
     handle.className = 'drag-handle';
     handle.dataset.orderAction = 'drag';
-    handle.draggable = visible.length > 1;
-    handle.disabled = visible.length < 2;
+    handle.draggable = visibleIds.length > 1;
+    handle.disabled = visibleIds.length < 2;
     handle.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3h2v2H5zm4 0h2v2H9zM5 7h2v2H5zm4 0h2v2H9zM5 11h2v2H5zm4 0h2v2H9z" fill="currentColor"/></svg>';
-    handle.title = 'Reorder ' + id + ' within ' + ticket.prefix + '. Drag or use Arrow Up / Arrow Down.';
-    handle.setAttribute('aria-label', handle.title);
     handle.addEventListener('keydown', event => {
       const direction = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
       if (!direction) return;
       event.preventDefault();
-      const target = visible[index + direction];
-      if (target) reorderTicket(id, ticketId(target), direction > 0);
+      const targetId = visibleIds[index + direction];
+      if (targetId !== undefined) onMove(id, targetId, direction > 0);
     });
     handle.addEventListener('dragstart', event => {
-      clearTicketDrag();
-      draggedTicketId = id;
+      clearOrderDrag();
+      draggedOrder = { kind, id };
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', id);
-      handle.closest('tr').classList.add('ticket-dragging');
+      handle.closest('tr').classList.add('order-dragging');
     });
-    handle.addEventListener('dragend', clearTicketDrag);
+    handle.addEventListener('dragend', clearOrderDrag);
     controls.appendChild(handle);
     [-1, 1].forEach(direction => {
       const button = document.createElement('button');
@@ -2579,50 +2631,60 @@
       button.dataset.orderAction = action;
       button.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="' +
         (direction < 0 ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4') + '" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-      button.title = 'Move ' + id + ' ' + action + ' within ' + ticket.prefix;
-      button.setAttribute('aria-label', button.title);
-      const target = visible[index + direction];
-      button.disabled = !target;
-      button.addEventListener('click', () => reorderTicket(id, ticketId(target), direction > 0, action));
+      const targetId = visibleIds[index + direction];
+      button.disabled = targetId === undefined;
+      button.addEventListener('click', () => onMove(id, targetId, direction > 0, action));
       controls.appendChild(button);
     });
+    setOrderControlLabels(controls, label, scope);
     return controls;
   }
 
-  const ticketBody = document.getElementById('tbody');
-  ticketBody.addEventListener('dragover', event => {
-    const row = event.target.closest('tr[data-ticket]');
-    const source = tickets.find(ticket => ticketId(ticket) === draggedTicketId);
-    const target = row && tickets.find(ticket => ticketId(ticket) === row.dataset.ticket);
-    ticketBody.querySelectorAll('.drop-before, .drop-after')
-      .forEach(element => element.classList.remove('drop-before', 'drop-after'));
-    if (!source || !target || source === target || source.prefix !== target.prefix) {
-      if (draggedTicketId) event.dataTransfer.dropEffect = 'none';
-      return;
-    }
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    const rect = row.getBoundingClientRect();
-    row.classList.add(event.clientY > rect.top + rect.height / 2 ? 'drop-after' : 'drop-before');
-  });
-  ticketBody.addEventListener('dragleave', event => {
-    if (!ticketBody.contains(event.relatedTarget)) {
-      ticketBody.querySelectorAll('.drop-before, .drop-after')
+  function bindOrderDrop(body, { kind, attribute, findItem, canMove, onMove, invalidDrop }) {
+    body.addEventListener('dragover', event => {
+      if (!draggedOrder || draggedOrder.kind !== kind) return;
+      const row = event.target.closest('tr[data-' + attribute + ']');
+      const source = findItem(draggedOrder.id);
+      const target = row && findItem(row.dataset[attribute]);
+      body.querySelectorAll('.drop-before, .drop-after')
         .forEach(row => row.classList.remove('drop-before', 'drop-after'));
-    }
+      if (!source || !target || source === target || !canMove(source, target)) {
+        event.dataTransfer.dropEffect = 'none';
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      const rect = row.getBoundingClientRect();
+      row.classList.add(event.clientY > rect.top + rect.height / 2 ? 'drop-after' : 'drop-before');
+    });
+    body.addEventListener('dragleave', event => {
+      if (!body.contains(event.relatedTarget)) {
+        body.querySelectorAll('.drop-before, .drop-after')
+          .forEach(row => row.classList.remove('drop-before', 'drop-after'));
+      }
+    });
+    body.addEventListener('drop', event => {
+      if (!draggedOrder || draggedOrder.kind !== kind) return;
+      event.preventDefault();
+      const sourceId = draggedOrder.id;
+      const row = event.target.closest('tr[data-' + attribute + ']');
+      const after = row && row.classList.contains('drop-after');
+      clearOrderDrag();
+      if (row) onMove(sourceId, row.dataset[attribute], after);
+      else showToast(invalidDrop);
+    });
+  }
+  bindOrderDrop(document.getElementById('tbody'), {
+    kind: 'ticket', attribute: 'ticket', findItem: id => tickets.find(ticket => ticketId(ticket) === id),
+    canMove: (source, target) => source.prefix === target.prefix, onMove: reorderTicket,
+    invalidDrop: 'Drop on a ticket in the same Jira Project.'
   });
-  ticketBody.addEventListener('drop', event => {
-    if (!draggedTicketId) return;
-    event.preventDefault();
-    const sourceId = draggedTicketId;
-    const row = event.target.closest('tr[data-ticket]');
-    const after = row && row.classList.contains('drop-after');
-    clearTicketDrag();
-    if (row) reorderTicket(sourceId, row.dataset.ticket, after);
-    else showToast('Drop on a ticket in the same Jira Project.');
+  bindOrderDrop(document.getElementById('topicsBody'), {
+    kind: 'topic', attribute: 'topic', findItem: id => discussionTopics.find(topic => topic.id === id),
+    canMove: () => true, onMove: reorderTopic, invalidDrop: 'Drop on a visible discussion topic.'
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') clearTicketDrag();
+    if (event.key === 'Escape') clearOrderDrag();
   });
 
   function createTicketSelect(field, id, options, value, colorMap) {
@@ -2697,7 +2759,7 @@
   }
 
   function render() {
-    clearTicketDrag();
+    clearOrderDrag();
     renderStats();
     renderFilters();
     renderActionOwners();
@@ -2761,7 +2823,10 @@
             link.textContent = id;
             ticketCell.appendChild(link);
           }
-          ticketCell.appendChild(createTicketOrderControls(t, visible));
+          ticketCell.appendChild(createOrderControls({
+            id, label: id, scope: ' within ' + t.prefix, visibleIds: ids,
+            kind: 'ticket', onMove: reorderTicket
+          }));
           row.appendChild(ticketCell);
 
           function addCell(control, labelText) {
@@ -3222,16 +3287,23 @@
         }
       }
       const additions = importedTopics.filter(topic => !existingTopics.has(topic.id));
+      const importedIds = new Set(importedTopics.map(topic => topic.id));
+      const importedOrder = importedTopics.map(topic => existingTopics.get(topic.id) || topic);
+      let orderIndex = 0;
+      const mergedTopics = discussionTopics.concat(additions).map(topic =>
+        importedIds.has(topic.id) ? importedOrder[orderIndex++] : topic);
+      const orderChanged = mergedTopics.length !== discussionTopics.length ||
+        mergedTopics.some((topic, index) => topic !== discussionTopics[index]);
       const importedDrafts = normalizeTopicDrafts(data.topicDrafts === undefined ? [] : data.topicDrafts, importedTopics);
       for (const draft of importedDrafts) {
         const existing = topicDrafts.find(item => item.topicId === draft.topicId && item.field === draft.field);
         if (existing && existing.value !== draft.value) throw new Error('Discussion draft conflicts with an existing draft');
       }
       const newDrafts = importedDrafts.filter(draft => !topicDrafts.some(item => item.topicId === draft.topicId && item.field === draft.field));
-      discussionTopics = discussionTopics.concat(additions);
+      discussionTopics = mergedTopics;
       topicDrafts = topicDrafts.concat(newDrafts);
       mergeImportedTickets(importedTickets, data.actionOwners || [], data.actionOwners === undefined);
-      if (additions.length || newDrafts.length) saveData();
+      if (orderChanged || newDrafts.length) saveData();
       renderTopics(true);
       return true;
     } catch (error) {

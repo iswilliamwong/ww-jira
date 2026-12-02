@@ -11,6 +11,10 @@ const ticket = (num, fields = {}) => ({
   priority: 'P2', type: '', status: 'Not Start', lastReview: '',
   remarks: '', foDashboard: false, edd: '', actionOwner: '', ...fields,
 });
+const topic = (id, fields = {}) => ({
+  id, title: 'Topic ' + id, project: 'ALPHA', priority: '', status: 'Under discussion',
+  actionOwner: '', lastReview: '', edd: '', remarks: '', ...fields,
+});
 const snapshot = (tickets, fields = {}) => ({
   version: 3, savedAt: '2026-01-01T00:00:00.000Z',
   tickets, actionOwners: [], discussionTopics: [], topicDrafts: [], ...fields,
@@ -63,6 +67,9 @@ async function boot(page, tickets, options = {}) {
 const row = (page, id) => page.locator('#tbody tr[data-ticket="' + id + '"]');
 const move = (page, id, action) => row(page, id).locator('[data-order-action="' + action + '"]');
 const ids = page => page.locator('#tbody tr[data-ticket]').evaluateAll(rows => rows.map(row => row.dataset.ticket));
+const topicRow = (page, id) => page.locator('#topicsBody tr[data-topic="' + id + '"]');
+const topicMove = (page, id, action) => topicRow(page, id).locator('[data-order-action="' + action + '"]');
+const topicIds = page => page.locator('#topicsBody tr[data-topic]').evaluateAll(rows => rows.map(row => row.dataset.topic));
 const saved = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), recoveryKey);
 async function importTickets(page, data) {
   await page.locator('#importBtn').click();
@@ -118,7 +125,7 @@ test('native drag moves before and after rows but cannot cross projects', async 
   await move(page, 'TEST-3', 'drag').dragTo(row(page, 'OTHER-1'), { targetPosition: { x: 10, y: 4 } });
   expect(await saved(page)).toEqual(before);
   expect(await ids(page)).toEqual(['OTHER-1', 'TEST-1', 'TEST-2', 'TEST-3']);
-  await expect(page.locator('.drop-before, .drop-after, .ticket-dragging')).toHaveCount(0);
+  await expect(page.locator('.drop-before, .drop-after, .order-dragging')).toHaveCount(0);
 });
 
 test('explicit invalid cross-project drop is rejected and Escape cancels a drag', async ({ page }) => {
@@ -132,7 +139,7 @@ test('explicit invalid cross-project drop is rejected and Escape cancels a drag'
   await page.keyboard.press('Escape');
   await row(page, 'TEST-2').dispatchEvent('drop', { dataTransfer: transfer });
   expect((await saved(page)).version).toBe(3);
-  await expect(page.locator('.ticket-dragging')).toHaveCount(0);
+  await expect(page.locator('.order-dragging')).toHaveCount(0);
 });
 
 test('search reorder uses visible slots and retains frozen filter membership', async ({ page }) => {
@@ -309,6 +316,247 @@ test('malformed remote order cannot replace valid local tickets', async ({ page 
   expect(await ids(page)).toEqual(['TEST-1']);
 });
 
+test.describe('discussion topic order', () => {
+  for (const version of [2, 3, 4]) {
+    test('version ' + version + ' preserves its existing topic order', async ({ page }, testInfo) => {
+      const topics = [topic('a', { project: 'BETA' }), topic('b', { project: 'ALPHA' }),
+        topic('c', { project: '' })];
+      const { errors } = await boot(page, [], { state: { version, discussionTopics: topics } });
+      await page.locator('#topicsTab').click();
+      expect(await topicIds(page)).toEqual(['a', 'b', 'c']);
+      expect((await saved(page)).discussionTopics.map(item => item.project)).toEqual(['BETA', 'ALPHA', '']);
+      expect(errors).toEqual([]);
+      if (version === 4) await page.screenshot({ path: testInfo.outputPath('desktop-topics.png'), fullPage: true });
+    });
+  }
+
+  test('drag before and after topics across projects without changing either project', async ({ page }) => {
+    const topics = [topic('a', { project: 'ALPHA' }), topic('b', { project: 'BETA' }),
+      topic('c', { project: '' })];
+    await boot(page, [], { state: { discussionTopics: topics } });
+    await page.locator('#topicsTab').click();
+    await topicMove(page, 'c', 'drag').dragTo(topicRow(page, 'a'), { targetPosition: { x: 10, y: 4 } });
+    expect(await topicIds(page)).toEqual(['c', 'a', 'b']);
+    const rect = await topicRow(page, 'b').boundingBox();
+    await topicMove(page, 'c', 'drag').dragTo(topicRow(page, 'b'),
+      { targetPosition: { x: 10, y: rect.height - 4 } });
+    expect(await topicIds(page)).toEqual(['a', 'b', 'c']);
+    expect((await saved(page)).discussionTopics.map(item => [item.id, item.project]))
+      .toEqual([['a', 'ALPHA'], ['b', 'BETA'], ['c', '']]);
+    await expect(topicMove(page, 'a', 'up')).toBeDisabled();
+    await expect(topicMove(page, 'c', 'down')).toBeDisabled();
+    await expect(page.locator('.drop-before, .drop-after, .order-dragging')).toHaveCount(0);
+  });
+
+  test('Escape cancels a drag and a drop outside topics reports an error', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b')] } });
+    await page.locator('#topicsTab').click();
+    const transfer = await page.evaluateHandle(() => new DataTransfer());
+    await topicMove(page, 'a', 'drag').dispatchEvent('dragstart', { dataTransfer: transfer });
+    await page.keyboard.press('Escape');
+    await topicRow(page, 'b').dispatchEvent('drop', { dataTransfer: transfer });
+    expect((await saved(page)).discussionTopics.map(item => item.id)).toEqual(['a', 'b']);
+    await topicMove(page, 'a', 'drag').dispatchEvent('dragstart', { dataTransfer: transfer });
+    await page.locator('#topicsBody').dispatchEvent('drop', { dataTransfer: transfer });
+    await expect(page.locator('#toast')).toContainText('Drop on a visible discussion topic');
+    await expect(page.locator('.order-dragging')).toHaveCount(0);
+    expect((await saved(page)).discussionTopics.map(item => item.id)).toEqual(['a', 'b']);
+  });
+
+  test('keyboard reorder keeps filtered slots and frozen membership after editing a title', async ({ page }) => {
+    const topics = [topic('a', { title: 'Match alpha' }), topic('b', { title: 'Hidden beta', project: 'BETA' }),
+      topic('c', { title: 'Match gamma' }), topic('d', { title: 'Hidden delta', project: '' }),
+      topic('e', { title: 'Match epsilon', project: 'BETA' })];
+    await boot(page, [], { state: { discussionTopics: topics } });
+    await page.locator('#topicsTab').click();
+    await page.locator('#topicSearch').fill('Match');
+    expect(await topicIds(page)).toEqual(['a', 'c', 'e']);
+    await topicRow(page, 'a').locator('[data-topic-field="title"]').fill('Changed alpha');
+    await expect(topicMove(page, 'a', 'up')).toHaveAccessibleName('Move topic Changed alpha up');
+    await topicMove(page, 'e', 'drag').focus();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    expect(await topicIds(page)).toEqual(['e', 'a', 'c']);
+    await expect(topicMove(page, 'e', 'drag')).toBeFocused();
+    await expect(page.locator('#toast')).toContainText('position 1 of 3 visible topics');
+    expect((await saved(page)).discussionTopics.map(item => item.id)).toEqual(['e', 'b', 'a', 'd', 'c']);
+    await page.locator('#topicSearch').fill('');
+    expect(await topicIds(page)).toEqual(['e', 'b', 'a', 'd', 'c']);
+    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)).topicFilters?.search, viewKey))
+      .toBe('');
+    await page.reload();
+    await page.locator('#topicsTab').click();
+    expect(await topicIds(page)).toEqual(['e', 'b', 'a', 'd', 'c']);
+  });
+
+  test('project filtering retains hidden slots and never changes project membership', async ({ page }) => {
+    const topics = [topic('a'), topic('b', { project: 'BETA' }), topic('c'),
+      topic('d', { project: '' })];
+    await boot(page, [], { state: { discussionTopics: topics } });
+    await page.locator('#topicsTab').click();
+    await page.locator('#topicProjectFilter').selectOption('project:ALPHA');
+    expect(await topicIds(page)).toEqual(['a', 'c']);
+    await topicMove(page, 'c', 'up').click();
+    await page.locator('#topicProjectFilter').selectOption('');
+    expect(await topicIds(page)).toEqual(['c', 'b', 'a', 'd']);
+    expect((await saved(page)).discussionTopics.map(item => [item.id, item.project]))
+      .toEqual([['c', 'ALPHA'], ['b', 'BETA'], ['a', 'ALPHA'], ['d', '']]);
+  });
+
+  test('new, edited, deleted and converted topics preserve the remaining order', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')] } });
+    await page.locator('#topicsTab').click();
+    await topicMove(page, 'c', 'up').click();
+    await topicRow(page, 'a').locator('.topic-actions summary').click();
+    await topicRow(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('#topicProject').fill('BETA');
+    await page.locator('#saveTopic').click();
+    expect(await topicIds(page)).toEqual(['a', 'c', 'b']);
+    expect((await saved(page)).discussionTopics.find(item => item.id === 'a').project).toBe('BETA');
+    await page.locator('#addTopic').click();
+    await page.locator('#topicTitle').fill('New topic');
+    await page.locator('#saveTopic').click();
+    const newId = (await topicIds(page))[3];
+    expect(await topicIds(page)).toEqual(['a', 'c', 'b', newId]);
+    await topicRow(page, 'c').locator('.topic-actions summary').click();
+    await topicRow(page, 'c').getByRole('button', { name: 'Delete', exact: true }).click();
+    await topicRow(page, 'b').locator('.topic-actions summary').click();
+    await topicRow(page, 'b').getByRole('button', { name: 'Convert to Jira', exact: true }).click();
+    await page.locator('#convertId').fill('ALPHA-10');
+    await page.locator('#confirmConvert').click();
+    expect(await topicIds(page)).toEqual(['a', newId]);
+    expect((await saved(page)).discussionTopics.map(item => item.id)).toEqual(['a', newId]);
+  });
+
+  test('JSON backup import restores saved topic order and keeps local-only slots', async ({ page, browser }) => {
+    const a = topic('a'), b = topic('b'), c = topic('c');
+    const localTopics = [a, topic('x'), b, topic('y')];
+    await boot(page, [], { state: { discussionTopics: localTopics } });
+    await page.locator('#topicsTab').click();
+    await importTickets(page, { version: 6, tickets: [], discussionTopics: [b, c, a] });
+    expect(await topicIds(page)).toEqual(['b', 'x', 'c', 'y', 'a']);
+    expect((await saved(page)).discussionTopics.map(item => item.id)).toEqual(['b', 'x', 'c', 'y', 'a']);
+    await page.locator('#managementTools').evaluate(element => { element.open = true; });
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportJsonBtn').click();
+    const download = await downloadPromise;
+    const data = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+    expect(data.discussionTopics.map(item => item.id)).toEqual(['b', 'x', 'c', 'y', 'a']);
+    const freshDevice = await browser.newContext();
+    try {
+      const fresh = await freshDevice.newPage();
+      await boot(fresh, []);
+      await importTickets(fresh, data);
+      await fresh.locator('#topicsTab').click();
+      expect(await topicIds(fresh)).toEqual(['b', 'x', 'c', 'y', 'a']);
+    } finally {
+      await freshDevice.close();
+    }
+  });
+
+  test('JSON import reports conflicting topics without changing their order', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b')] } });
+    await page.locator('#topicsTab').click();
+    await importTickets(page, { tickets: [], discussionTopics: [topic('b'), topic('a', { title: 'Different' })] });
+    await expect(page.locator('#toast')).toContainText('Discussion topic already exists with different content');
+    expect((await saved(page)).discussionTopics.map(item => item.id)).toEqual(['a', 'b']);
+    await page.locator('#cancelImport').click();
+    expect(await topicIds(page)).toEqual(['a', 'b']);
+  });
+
+  test('GitHub sync shares ordered topics with another device', async ({ page, browser }) => {
+    const topics = [topic('a'), topic('b', { project: 'BETA' }), topic('c', { project: '' })];
+    const remoteState = snapshot([], { version: 4, discussionTopics: topics });
+    const { remote, errors } = await boot(page, [], { github: true,
+      state: { version: 4, discussionTopics: topics }, remote: { state: remoteState } });
+    await connect(page);
+    await page.locator('#topicsTab').click();
+    await topicMove(page, 'c', 'up').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
+    await expect.poll(() => remote.writes.length).toBe(1);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.writes[0].sha).toBe('fixture-sha');
+    expect(remote.state.version).toBe(4);
+    expect(remote.state.discussionTopics.map(item => [item.id, item.project]))
+      .toEqual([['a', 'ALPHA'], ['c', ''], ['b', 'BETA']]);
+    const secondDevice = await browser.newContext();
+    try {
+      const second = await secondDevice.newPage();
+      await boot(second, [], { github: true, state: { discussionTopics: topics },
+        remote: { state: remote.state, sha: remote.sha } });
+      await connect(second);
+      await second.locator('#topicsTab').click();
+      expect(await topicIds(second)).toEqual(['a', 'c', 'b']);
+    } finally {
+      await secondDevice.close();
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('conflict recovery can import and resync a local topic order', async ({ page }) => {
+    const topics = [topic('a'), topic('b', { project: 'BETA' })];
+    const { remote } = await boot(page, [], { github: true, state: { discussionTopics: topics },
+      remote: { state: snapshot([], { version: 4, discussionTopics: topics }) } });
+    await connect(page);
+    await page.locator('#topicsTab').click();
+    await topicMove(page, 'b', 'up').click();
+    remote.sha = 'updated-on-another-device';
+    await page.locator('#syncGithub').click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Nothing was overwritten');
+    expect(remote.writes).toHaveLength(0);
+    await page.locator('#loadGithubUpdates').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(await topicIds(page)).toEqual(['a', 'b']);
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportConflictBackup').click();
+    const download = await downloadPromise;
+    const recovery = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+    expect(recovery.discussionTopics.map(item => item.id)).toEqual(['b', 'a']);
+    await importTickets(page, recovery);
+    expect(await topicIds(page)).toEqual(['b', 'a']);
+    await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
+    await page.locator('#syncGithub').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.state.discussionTopics.map(item => item.id)).toEqual(['b', 'a']);
+  });
+
+  test('reordering keeps invalid drafts and blocks GitHub sync until fixed', async ({ page }) => {
+    const topics = [topic('a'), topic('b')];
+    const { remote } = await boot(page, [], { github: true, state: { discussionTopics: topics },
+      remote: { state: snapshot([], { version: 4, discussionTopics: topics }) } });
+    await connect(page);
+    await page.locator('#topicsTab').click();
+    await topicRow(page, 'a').locator('[data-topic-field="title"]').fill('');
+    await topicMove(page, 'b', 'up').click();
+    expect(await topicIds(page)).toEqual(['b', 'a']);
+    await expect(topicRow(page, 'a').locator('[data-topic-field="title"]')).toHaveAttribute('aria-invalid', 'true');
+    expect((await saved(page)).topicDrafts).toEqual([{ topicId: 'a', field: 'title', value: '' }]);
+    await expect(page.locator('#githubStatusDetail')).toContainText('Fix invalid discussion fields before syncing');
+    await expect(page.locator('#syncGithub')).toBeDisabled();
+    expect(remote.writes).toHaveLength(0);
+    await topicRow(page, 'a').locator('[data-topic-field="title"]').fill('Fixed title');
+    await page.locator('#syncGithub').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.state.discussionTopics.map(item => item.id)).toEqual(['b', 'a']);
+    expect(remote.state.discussionTopics.find(item => item.id === 'a').title).toBe('Fixed title');
+  });
+
+  test('browser backup failures are shown after reordering', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b')] } });
+    await page.locator('#topicsTab').click();
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.includes('_recovery_')) throw new Error('Fixture storage quota exceeded');
+        return original.call(this, key, value);
+      };
+    });
+    await topicMove(page, 'b', 'up').click();
+    expect(await topicIds(page)).toEqual(['b', 'a']);
+    await expect(page.locator('#htmlSaveStatus')).toContainText('Browser backup failed: Fixture storage quota exceeded');
+  });
+});
+
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('touch buttons move tickets with adequate targets and without horizontal overflow', async ({ page }, testInfo) => {
@@ -323,5 +571,23 @@ test.describe('touch', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(errors).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath('mobile.png'), fullPage: true });
+  });
+
+  test('topic buttons work on touch without horizontal overflow', async ({ page }, testInfo) => {
+    const { errors } = await boot(page, [], { state: { discussionTopics: [
+      topic('a', { project: 'ALPHA' }), topic('b', { project: 'BETA' }),
+    ] } });
+    await page.locator('#topicsTab').click();
+    const button = topicMove(page, 'a', 'down');
+    const box = await button.boundingBox();
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await button.tap();
+    expect(await topicIds(page)).toEqual(['b', 'a']);
+    await expect(topicMove(page, 'a', 'drag')).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath('mobile-topics.png'), fullPage: true });
   });
 });

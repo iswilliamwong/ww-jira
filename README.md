@@ -52,6 +52,19 @@ over, and the original topic details remain attached to the ticket. Duplicate
 ticket IDs are rejected. Filters keep their membership during edits until
 changed or re-applied.
 
+Drag a topic's grip above or below any other topic, including one in a different
+Jira Project, without changing either topic's project. The up/down buttons also
+work on touch screens; focus the grip and use Arrow Up / Arrow Down with a
+keyboard. Escape cancels a drag. When filters are active, only visible topics
+exchange positions and hidden topics keep their slots. New topics appear last;
+editing, deleting or converting a topic keeps the remaining order.
+
+The topic order is included in browser recovery, GitHub sync and JSON backups.
+When importing a JSON backup, its topics are restored in their saved relative
+order; topics absent from the backup keep their existing slots. The existing
+snapshot and backup formats already carry this order, so older saved data
+continues to load in its original order.
+
 Discussion priority uses snapshot version 3. Older tracker versions reject
 these snapshots rather than overwrite topics or priority; refresh older tabs
 and update offline HTML copies before using them again. Version 1 and 2
