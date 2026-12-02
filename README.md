@@ -16,8 +16,10 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
    to GitHub after three seconds of inactivity. **Sync to GitHub** saves sooner.
    Use **Backup JSON** for a separate backup.
 
-The tracker shows the last successful sync time. **Check for updates** checks
-the GitHub file version; the tracker also checks when you return to its tab.
+The tracker shows connection and sync status and the last successful sync time.
+**Synced** means the browser matches its last sync, not necessarily the current
+remote version. **Check for updates** checks the GitHub file version; the
+tracker also checks when you return to its tab.
 If GitHub has a newer version, **Load GitHub updates** loads it. Unsynced local
 changes require confirmation and are kept in a downloadable recovery copy.
 
