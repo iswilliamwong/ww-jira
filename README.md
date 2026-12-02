@@ -120,6 +120,14 @@ these snapshots rather than overwrite topics or priority; refresh older tabs
 and update offline HTML copies before using them again. Version 1 and 2
 snapshots and older JSON backups remain readable.
 
+## Long text fields
+
+Ticket descriptions and remarks, and discussion topic titles and remarks, show
+up to four lines in the table. Longer fields offer **Expand** / **Collapse**;
+expanded editors remain height-limited and scroll internally. All text stays
+editable and is saved in full. Expansion survives table refreshes in the current
+tab; reloading the page starts collapsed.
+
 ## Ticket order
 
 Drag the grip below a ticket ID onto the upper or lower half of another ticket

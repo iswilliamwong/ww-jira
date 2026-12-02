@@ -67,9 +67,14 @@
     --view-accent: #176b36;
     --view-accent-text: #ffffff;
   }
+  body[data-view="config"] {
+    --view-accent: #a64100;
+    --view-accent-text: #ffffff;
+  }
   @media (prefers-color-scheme: dark) {
     body { --view-accent: #84beff; --view-accent-text: #102237; }
     body[data-view="discussion"] { --view-accent: #82d9a1; --view-accent-text: #102b1b; }
+    body[data-view="config"] { --view-accent: #ffab70; --view-accent-text: #2c190d; }
   }
   button, input, select, textarea { font: inherit; color: inherit; }
   input::placeholder, textarea::placeholder { color: var(--text-tertiary); opacity: 1; }
@@ -408,6 +413,33 @@
   .remarks-input[data-field="desc"], .remarks-input[data-field="remarks"] { min-width: 140px; }
   .ticket-remarks { display: flex; align-items: flex-start; gap: 4px; }
   .ticket-remarks .remarks-input { flex: 1; min-width: 140px; }
+  .long-text { width: 100%; min-width: 0; }
+  .long-text textarea {
+    display: block;
+    line-height: 1.5;
+    max-height: calc(6em + 10px);
+    resize: none;
+    overflow-y: auto;
+  }
+  .ticket-remarks .long-text { flex: 1; min-width: 140px; }
+  .long-text-toggle {
+    display: block;
+    min-height: 28px;
+    margin-top: 2px;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--view-accent);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .long-text-toggle[hidden] { display: none; }
+  .long-text-toggle:hover { border-color: var(--border); background: var(--surface); }
+  .long-text-toggle:focus-visible { outline: 2px solid var(--view-accent); outline-offset: 2px; }
+  @media (pointer: coarse) {
+    .long-text-toggle { min-height: 44px; }
+  }
   .remarks-input:focus {
     outline: none;
     border-color: var(--text-primary);
@@ -661,6 +693,8 @@
     tr:not(.prefix-header) td > .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
     .remarks-input, .remarks-input[data-field="remarks"] { min-width: 0 !important; font-size: 16px; border-color: var(--border); }
     .ticket-remarks .remarks-input { min-width: 0; }
+    .ticket-remarks .long-text { min-width: 0; }
+    .long-text-toggle { min-height: 44px; font-size: 14px; }
     .ticket-remarks .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
     #topicsTable [data-topic-field="project"], #topicsTable [data-topic-field="lastReview"],
     #topicsTable [data-topic-field="edd"], #ticketsView .date-input { width: 100%; }
@@ -2122,11 +2156,53 @@
   let convertingTopicId = null;
   let convertingTopicBase = '';
   let topicFilterResults = null;
+  const expandedTextFields = new Set();
+
+  function wrapLongText(control, key) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'long-text';
+    control.id = 'long-text-' + encodeURIComponent(key);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'long-text-toggle';
+    toggle.hidden = true;
+    toggle.setAttribute('aria-controls', control.id);
+    toggle.addEventListener('click', () => {
+      if (expandedTextFields.has(control.id)) expandedTextFields.delete(control.id);
+      else expandedTextFields.add(control.id);
+      resizeTableTextarea(control);
+      control.scrollTop = 0;
+    });
+    wrapper.append(control, toggle);
+    return wrapper;
+  }
 
   function resizeTableTextarea(control) {
     if (!control.offsetWidth) return;
+    const scrollTop = control.scrollTop;
+    const style = getComputedStyle(control);
+    const lineHeight = parseFloat(style.lineHeight);
+    const inset = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) +
+      parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    const collapsedHeight = lineHeight * 4 + inset;
+    // Measure without a scrollbar so wrapping at the four-line boundary is stable.
+    control.style.maxHeight = 'none';
+    control.style.overflowY = 'hidden';
     control.style.height = 'auto';
-    control.style.height = (control.scrollHeight + control.offsetHeight - control.clientHeight) + 'px';
+    const fullHeight = control.scrollHeight + control.offsetHeight - control.clientHeight;
+    const long = fullHeight > collapsedHeight + 1;
+    if (!long) expandedTextFields.delete(control.id);
+    const expanded = expandedTextFields.has(control.id);
+    const limit = expanded ? Math.max(collapsedHeight, Math.min(lineHeight * 12 + inset, window.innerHeight * .45)) : collapsedHeight;
+    control.style.maxHeight = limit + 'px';
+    control.style.height = Math.min(fullHeight, limit) + 'px';
+    control.style.overflowY = 'auto';
+    control.scrollTop = scrollTop;
+    const toggle = control.nextElementSibling;
+    toggle.hidden = !long;
+    toggle.textContent = expanded ? 'Collapse' : 'Expand';
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.setAttribute('aria-label', toggle.textContent + ' ' + control.getAttribute('aria-label'));
   }
 
   function resizeTableTextareas() {
@@ -2236,16 +2312,17 @@
         control.setAttribute('aria-label', label + ' for ' + topic.title);
         control.addEventListener('input', () => updateTopicField(topic.id, control));
         control.addEventListener('change', () => updateTopicField(topic.id, control, true));
+        const content = control instanceof HTMLTextAreaElement ? wrapLongText(control, 'topic:' + topic.id + ':' + field) : control;
         if (field === 'title') {
           const title = document.createElement('div');
           title.className = 'topic-title';
-          title.append(control, createOrderControls({
+          title.append(content, createOrderControls({
             id: topic.id, label: 'topic ' + topic.title, scope: '', visibleIds,
             kind: 'topic', onMove: reorderTopic
           }));
           cell.appendChild(title);
         } else {
-          cell.appendChild(control);
+          cell.appendChild(content);
         }
         row.appendChild(cell);
       });
@@ -2312,7 +2389,7 @@
     saveData();
     renderTopics();
     restoreOrderFocus(document.getElementById('topicsBody'), 'topic', sourceId, focusAction);
-    showToast('Topic "' + source.title + '" moved to position ' + (reordered.indexOf(source) + 1) +
+    showToast('Topic moved to position ' + (reordered.indexOf(source) + 1) +
       ' of ' + reordered.length + ' visible topics.');
   }
 
@@ -2353,6 +2430,10 @@
         const row = control.closest('tr');
         row.querySelectorAll('[data-topic-field]').forEach(input => {
           input.setAttribute('aria-label', input.closest('td').dataset.label + ' for ' + value);
+          if (input instanceof HTMLTextAreaElement) {
+            const toggle = input.nextElementSibling;
+            toggle.setAttribute('aria-label', toggle.textContent + ' ' + input.getAttribute('aria-label'));
+          }
         });
         row.querySelector('.topic-actions summary').setAttribute('aria-label', 'Actions for ' + value);
         setOrderControlLabels(row.querySelector('.order-controls'), 'topic ' + value, '');
@@ -3077,11 +3158,12 @@
           description.dataset.id = id;
           description.rows = 2;
           description.value = t.desc || '';
+          description.setAttribute('aria-label', 'Description for ' + id);
           if (t.discussionTopic) {
             description.title = 'Converted from discussion: ' + t.discussionTopic.status +
               (t.discussionTopic.project ? ' · ' + t.discussionTopic.project : '');
           }
-          addCell(description, 'Description');
+          addCell(wrapLongText(description, 'ticket:' + id + ':desc'), 'Description');
           addCell(createTicketSelect('priority', id, PRIORITY_OPTIONS, t.priority, PRIORITY_COLORS), 'Priority');
           addCell(createTicketSelect('type', id, TYPE_OPTIONS, t.type, {}), 'Type');
           addCell(createTicketSelect('status', id, STATUS_OPTIONS, t.status, STATUS_COLORS), 'Status');
@@ -3128,6 +3210,7 @@
           remarks.dataset.id = id;
           remarks.rows = 2;
           remarks.value = t.remarks || '';
+          remarks.setAttribute('aria-label', 'Remarks for ' + id);
           const remove = document.createElement('button');
           remove.type = 'button';
           remove.className = 'delete-btn';
@@ -3137,7 +3220,7 @@
           remove.textContent = '×';
           const remarksContent = document.createElement('div');
           remarksContent.className = 'ticket-remarks';
-          remarksContent.append(remarks, remove);
+          remarksContent.append(wrapLongText(remarks, 'ticket:' + id + ':remarks'), remove);
           remarksCell.appendChild(remarksContent);
           row.appendChild(remarksCell);
           rows.appendChild(row);

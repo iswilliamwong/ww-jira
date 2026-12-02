@@ -382,11 +382,101 @@ test.describe('shared configuration', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('config-' + device + '.png'), fullPage: true });
       await page.emulateMedia({ colorScheme: 'dark' });
+      await page.locator('.btn').evaluateAll(elements => Promise.all(elements.flatMap(element =>
+        element.getAnimations().map(animation => animation.finished))));
       await page.screenshot({ path: testInfo.outputPath('config-' + device + '-dark.png'), fullPage: true });
       await page.locator('#ticketsTab').click();
       await expect(page.locator('#eddMonthFilter')).toBeVisible();
     });
   }
+
+  test('Config uses accessible orange in light and dark without changing other views', async ({ page }) => {
+    await boot(page, [ticket(1)]);
+    const color = selector => page.locator(selector).evaluate(element => getComputedStyle(element).color);
+    const settle = selector => page.locator(selector).evaluate(element =>
+      Promise.all(element.getAnimations().map(animation => animation.finished)));
+    async function contrast(selector, foreground = 'color', backgroundSelector = selector, pseudo = null) {
+      return page.evaluate(({ selector, foreground, backgroundSelector, pseudo }) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext('2d');
+        function rgb(value, filter) {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = value;
+          context.fillRect(0, 0, 1, 1);
+          const brightness = filter.match(/^brightness\(([\d.]+)\)$/);
+          return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3)
+            .map(channel => channel * (brightness ? Number(brightness[1]) : 1));
+        }
+        function luminance(channels) {
+          return channels.map(channel => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+        }
+        const frontStyle = getComputedStyle(document.querySelector(selector), pseudo);
+        const backStyle = getComputedStyle(document.querySelector(backgroundSelector));
+        const front = luminance(rgb(frontStyle[foreground], frontStyle.filter));
+        const back = luminance(rgb(backStyle.backgroundColor, backStyle.filter));
+        return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+      }, { selector, foreground, backgroundSelector, pseudo });
+    }
+
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.locator('#ticketsTab').click();
+      const jira = await color('.header h1');
+      await page.locator('#topicsTab').click();
+      const discussion = await color('.header h1');
+      await page.locator('#configTab').click();
+      await page.mouse.move(0, 0);
+
+      const orange = await page.locator('.header h1').evaluate(element =>
+        getComputedStyle(element).color.match(/\d+/g).map(Number));
+      expect(orange[0]).toBeGreaterThan(orange[1]);
+      expect(orange[1]).toBeGreaterThan(orange[2]);
+      expect(await color('.header h1')).not.toBe(jira);
+      expect(await color('.header h1')).not.toBe(discussion);
+      await expect(page.locator('#configTab')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('[data-config-list="ticketStatuses"]')).toHaveAttribute('aria-pressed', 'true');
+      for (const [selector, background] of [
+        ['.header h1', 'body'], ['#configHelp', 'body'],
+        ['#configName', '#configName'],
+        ['#configTab', '#configTab'], ['[data-config-list="ticketStatuses"]', '[data-config-list="ticketStatuses"]'],
+        ['[data-config-list="priorities"]', '[data-config-list="priorities"]'],
+        ['#configAdd button', '#configAdd button'],
+      ]) {
+        await settle(selector);
+        expect(await contrast(selector, 'color', background), scheme + ': ' + selector).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(await contrast('#configName', 'color', '#configName', '::placeholder')).toBeGreaterThanOrEqual(4.5);
+      expect(await page.locator('#configTab').evaluate(element => getComputedStyle(element).backgroundColor))
+        .toBe(await color('.header h1'));
+      expect(await page.locator('[data-config-list="ticketStatuses"]').evaluate(element => getComputedStyle(element).backgroundColor))
+        .toBe(await color('.header h1'));
+
+      const inactive = page.locator('[data-config-list="priorities"]');
+      await inactive.hover();
+      await settle('[data-config-list="priorities"]');
+      expect(await contrast('[data-config-list="priorities"]')).toBeGreaterThanOrEqual(4.5);
+      expect(await contrast('[data-config-list="priorities"]', 'borderTopColor')).toBeGreaterThanOrEqual(3);
+      await page.locator('#configAdd button').hover();
+      await settle('#configAdd button');
+      await expect(page.locator('#configAdd button')).toHaveCSS('filter', 'brightness(0.94)');
+      expect(await contrast('#configAdd button')).toBeGreaterThanOrEqual(4.5);
+      await inactive.focus();
+      await page.keyboard.press('Tab');
+      const focused = page.locator('[data-config-list="topicStatuses"]');
+      await expect(focused).toBeFocused();
+      expect(await focused.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
+      expect(await contrast('[data-config-list="topicStatuses"]', 'outlineColor', 'body')).toBeGreaterThanOrEqual(3);
+
+      await page.locator('#ticketsTab').click();
+      expect(await color('.header h1')).toBe(jira);
+      await page.locator('#topicsTab').click();
+      expect(await color('.header h1')).toBe(discussion);
+    }
+  });
 });
 
 for (const version of [1, 2, 3]) {
@@ -862,8 +952,164 @@ test.describe('discussion topic order', () => {
   });
 });
 
+test.describe('bounded long text', () => {
+  const longText = Array.from({ length: 120 }, (_, i) =>
+    `Line ${i + 1}: Debit Note discussion details with editable content.`).join('\n');
+
+  async function checkHeight(control, expanded = false) {
+    const size = await control.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        height: element.offsetHeight, line: parseFloat(style.lineHeight),
+        inset: parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) +
+          parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth),
+        scroll: element.scrollHeight, client: element.clientHeight, viewport: innerHeight,
+      };
+    });
+    const collapsed = size.line * 4 + size.inset;
+    const limit = expanded ? Math.max(collapsed, Math.min(size.line * 12 + size.inset, size.viewport * .45)) : collapsed;
+    expect(size.height).toBeLessThanOrEqual(Math.ceil(limit));
+    expect(size.height).toBeGreaterThanOrEqual(Math.floor(limit));
+    expect(size.scroll).toBeGreaterThan(size.client);
+  }
+
+  for (const width of [1400, 390]) {
+    test(`four fields expand, edit, reorder and persist without growing the page at ${width}px`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 844 });
+      const tickets = [ticket(1, { desc: longText, remarks: longText }), ticket(2)];
+      const topics = [topic('a', { title: longText, remarks: longText }), topic('b')];
+      const { remote, errors } = await boot(page, tickets, {
+        github: true, state: { discussionTopics: topics },
+        remote: { state: snapshot(tickets, { discussionTopics: topics }) },
+      });
+      await connect(page);
+      await page.locator('#managementTools').evaluate(element => { element.open = false; });
+      for (const discussion of [false, true]) {
+        await page.locator(discussion ? '#topicsTab' : '#ticketsTab').click();
+        const targetRow = discussion ? topicRow(page, 'a') : row(page, 'TEST-1');
+        const shortRow = discussion ? topicRow(page, 'b') : row(page, 'TEST-2');
+        await expect(shortRow.locator('.long-text-toggle:visible')).toHaveCount(0);
+        for (const field of [discussion ? 'title' : 'desc', 'remarks']) {
+          const control = targetRow.locator(`[data-${discussion ? 'topic-field' : 'field'}="${field}"]`);
+          const toggle = control.locator('..').getByRole('button');
+          await expect(control).toHaveValue(longText);
+          await expect(control).toHaveAccessibleName(/.+ for .+/);
+          await expect(toggle).toHaveAttribute('aria-controls', await control.getAttribute('id'));
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await checkHeight(control);
+          const beforeHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+          await toggle.focus();
+          await page.keyboard.press('Enter');
+          await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+          await checkHeight(control, true);
+          const afterHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+          expect(afterHeight - beforeHeight).toBeLessThan(400);
+          await control.fill(longText + '\nSaved tail for ' + field);
+          await toggle.focus();
+          await page.keyboard.press('Space');
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await checkHeight(control);
+          expect(await control.evaluate(element => element.scrollTop)).toBe(0);
+          await toggle.click();
+          await control.evaluate(element => { element.scrollTop = element.scrollHeight; });
+          expect(await control.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+        }
+        await (discussion ? topicMove(page, 'a', 'down') : move(page, 'TEST-1', 'down')).click();
+        expect(await (discussion ? topicIds(page) : ids(page))).toEqual(discussion ? ['b', 'a'] : ['TEST-2', 'TEST-1']);
+        await expect(targetRow.locator('.long-text-toggle[aria-expanded="true"]')).toHaveCount(2);
+        if (discussion) {
+          await expect(page.locator('#toast')).toHaveText('Topic moved to position 2 of 2 visible topics.');
+          expect((await page.locator('#toast').boundingBox()).height).toBeLessThan(100);
+        }
+        await page.screenshot({ path: testInfo.outputPath(`${discussion ? 'topics' : 'tickets'}-${width}.png`), fullPage: true });
+        for (const control of await targetRow.locator('textarea').all()) await checkHeight(control, true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(3500);
+      }
+      const state = await saved(page);
+      expect(state.tickets.find(item => item.num === '1')).toMatchObject({
+        desc: longText + '\nSaved tail for desc', remarks: longText + '\nSaved tail for remarks',
+      });
+      expect(state.discussionTopics.find(item => item.id === 'a')).toMatchObject({
+        title: longText + '\nSaved tail for title', remarks: longText + '\nSaved tail for remarks',
+      });
+      await page.locator('#managementTools').evaluate(element => { element.open = true; });
+      await page.locator('#syncGithub').click();
+      await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+      expect(remote.state.tickets).toEqual(state.tickets);
+      expect(remote.state.discussionTopics).toEqual(state.discussionTopics);
+      await page.reload();
+      for (const discussion of [false, true]) {
+        await page.locator(discussion ? '#topicsTab' : '#ticketsTab').click();
+        const targetRow = discussion ? topicRow(page, 'a') : row(page, 'TEST-1');
+        await expect(targetRow.locator('.long-text-toggle[aria-expanded="false"]')).toHaveCount(2);
+        for (const field of [discussion ? 'title' : 'desc', 'remarks']) {
+          const control = targetRow.locator(`[data-${discussion ? 'topic-field' : 'field'}="${field}"]`);
+          await expect(control).toHaveValue(longText + '\nSaved tail for ' + field);
+          await checkHeight(control);
+        }
+      }
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('overflow follows edits and resizing, and invalid long drafts survive rendering', async ({ page }) => {
+    await boot(page, [ticket(1, { desc: 'a\nb\nc\nd' })], { state: { discussionTopics: [topic('a'), topic('b')] } });
+    const description = row(page, 'TEST-1').locator('[data-field="desc"]');
+    const toggle = description.locator('..').getByRole('button', { includeHidden: true });
+    await expect(toggle).toBeHidden();
+    await description.fill('a\nb\nc\nd\ne');
+    await expect(toggle).toBeVisible();
+    await description.fill('unbroken'.repeat(500));
+    await toggle.click();
+    await checkHeight(description, true);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await checkHeight(description, true);
+    const expandedPageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(await description.evaluate(element => element.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    await description.fill('Short again');
+    await expect(toggle).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(expandedPageWidth);
+    await description.fill(longText);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await page.locator('#topicsTab').click();
+    const title = topicRow(page, 'a').locator('[data-topic-field="title"]');
+    const draft = '\n'.repeat(120);
+    await title.fill(draft);
+    await topicMove(page, 'a', 'down').click();
+    await expect(title).toHaveAttribute('aria-invalid', 'true');
+    await expect(title).toHaveValue(draft);
+    await checkHeight(title);
+    expect((await saved(page)).topicDrafts).toEqual([{ topicId: 'a', field: 'title', value: draft }]);
+    await page.reload();
+    await page.locator('#topicsTab').click();
+    await expect(title).toHaveValue(draft);
+    await checkHeight(title);
+  });
+});
+
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('long-text disclosure controls are touch-sized and toggle all four fields', async ({ page }) => {
+    const text = 'Editable long text\n'.repeat(100);
+    await boot(page, [ticket(1, { desc: text, remarks: text })], {
+      state: { discussionTopics: [topic('a', { title: text, remarks: text })] },
+    });
+    for (const discussion of [false, true]) {
+      await page.locator(discussion ? '#topicsTab' : '#ticketsTab').tap();
+      const target = discussion ? topicRow(page, 'a') : row(page, 'TEST-1');
+      for (const toggle of await target.locator('.long-text-toggle').all()) {
+        const box = await toggle.boundingBox();
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        await toggle.tap();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await toggle.tap();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      }
+    }
+  });
+
   test('touch buttons move tickets with adequate targets and without horizontal overflow', async ({ page }, testInfo) => {
     const { errors } = await boot(page, [ticket(1), ticket(2)]);
     const button = move(page, 'TEST-1', 'down');
