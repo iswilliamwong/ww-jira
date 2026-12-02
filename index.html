@@ -300,6 +300,21 @@
     border-bottom: 1px solid var(--border);
   }
   .ticket-id a:hover { border-bottom-color: var(--text-primary); }
+  .ticket-order { display: flex; gap: 2px; margin-top: 6px; }
+  .ticket-order button {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; padding: 0;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg); color: var(--text-secondary); cursor: pointer;
+  }
+  .ticket-order button:hover:not(:disabled) { color: var(--view-accent); border-color: var(--view-accent); }
+  .ticket-order button:focus-visible { outline: 2px solid var(--view-accent); outline-offset: 2px; }
+  .ticket-order button:disabled { opacity: .45; cursor: default; }
+  .ticket-order .drag-handle { cursor: grab; }
+  .ticket-order .drag-handle:active { cursor: grabbing; }
+  tr.ticket-dragging { opacity: .5; }
+  tr.drop-before td { box-shadow: inset 0 2px var(--view-accent); }
+  tr.drop-after td { box-shadow: inset 0 -2px var(--view-accent); }
 
   .desc { color: var(--text-secondary); max-width: 340px; }
   .remarks { color: var(--text-tertiary); font-size: 13px; max-width: 280px; }
@@ -614,6 +629,8 @@
     tr:not(.prefix-header) td[data-label="Remarks"] { align-items: flex-start; }
     tr:not(.prefix-header) td.ticket-id { font-size: 15px; font-weight: 600; }
     tr:not(.prefix-header) td.ticket-id::before { content: none; }
+    tr:not(.prefix-header) td > .ticket-order { flex: 0 0 auto; margin: 0 0 0 auto; }
+    .ticket-order button { width: 44px; height: 44px; }
     tr:not(.prefix-header) td > * { flex: 1 1 auto; min-width: 0; }
     tr:not(.prefix-header) td > input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; }
     tr:not(.prefix-header) td > .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
@@ -914,7 +931,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script type="application/json" id="trackerState">{"version":1,"savedAt":"1970-01-01T00:00:00.000Z","tickets":[]}</script>
 <script id="trackerScript">
@@ -1014,6 +1031,7 @@
   let lastUpdateFrom = '';
   let lastUpdateTo = '';
   let hideDone = true;
+  let draggedTicketId = null;
 
   const DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
   const TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
@@ -1093,6 +1111,9 @@
           typeof t.num !== 'string' || !/^\d+$/.test(t.num)) {
         throw new Error('Invalid ticket ID in saved data');
       }
+      if (t.manualOrder !== undefined && (!Number.isSafeInteger(t.manualOrder) || t.manualOrder < 0)) {
+        throw new Error('Invalid manual order for ' + ticketId(t));
+      }
       let priority = t.priority || '';
       if (!priority && t.remarks) {
         const match = t.remarks.match(/\b(P\d+)\b/);
@@ -1131,10 +1152,11 @@
 
   function readSnapshot(text) {
     const state = JSON.parse(text);
-    if (!state || ![1, 2, 3].includes(state.version) || !Array.isArray(state.tickets) ||
+    if (!state || ![1, 2, 3, 4].includes(state.version) || !Array.isArray(state.tickets) ||
         !state.tickets.every(t => t && typeof t.prefix === 'string' && typeof t.num === 'string' &&
           ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'edd', 'actionOwner'].every(field => t[field] === undefined || typeof t[field] === 'string') &&
-          (t.foDashboard === undefined || typeof t.foDashboard === 'boolean')) ||
+          (t.foDashboard === undefined || typeof t.foDashboard === 'boolean') &&
+          (t.manualOrder === undefined || (Number.isSafeInteger(t.manualOrder) && t.manualOrder >= 0))) ||
         (state.actionOwners !== undefined && (!Array.isArray(state.actionOwners) || !state.actionOwners.every(owner => typeof owner === 'string'))) ||
         (state.collapsed !== undefined && (!state.collapsed || typeof state.collapsed !== 'object' || Array.isArray(state.collapsed))) ||
         typeof state.savedAt !== 'string' || !Number.isFinite(Date.parse(state.savedAt))) {
@@ -1264,7 +1286,7 @@
 
   function snapshot() {
     return {
-      version: 3,
+      version: 4,
       savedAt: stateSavedAt,
       tickets: tickets,
       actionOwners,
@@ -1774,7 +1796,7 @@
       const lastSyncedAt = new Date().toISOString();
       try {
         localStorage.setItem(RECOVERY_KEY, JSON.stringify({
-          version: 3, savedAt: remote.state.savedAt, tickets: remote.tickets,
+          version: 4, savedAt: remote.state.savedAt, tickets: remote.tickets,
           actionOwners: remote.owners, discussionTopics: remote.topics, baseSavedAt: fileBaseSavedAt
         }));
         localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.tickets));
@@ -2467,10 +2489,141 @@
   }
 
   function ticketSort(a, b) {
+    const aOrder = a.manualOrder;
+    const bOrder = b.manualOrder;
+    if (aOrder !== undefined || bOrder !== undefined) {
+      if (aOrder === undefined) return 1;
+      if (bOrder === undefined) return -1;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+    }
     const priority = getPrioritySortValue(a.priority) - getPrioritySortValue(b.priority);
     if (priority) return priority;
     return a.num.length - b.num.length || a.num.localeCompare(b.num);
   }
+
+  function reorderTicket(sourceId, targetId, after = false, focusAction = 'drag') {
+    const source = tickets.find(ticket => ticketId(ticket) === sourceId);
+    const target = tickets.find(ticket => ticketId(ticket) === targetId);
+    if (!source || !target || source.prefix !== target.prefix ||
+        !matchesFilter(source) || !matchesFilter(target)) {
+      showToast('Cannot reorder: choose visible tickets in the same Jira Project.');
+      return;
+    }
+    if (sourceId === targetId) return;
+    const group = tickets.filter(ticket => ticket.prefix === source.prefix).sort(ticketSort);
+    // Field edits can leave the rendered rows in their previous priority order.
+    const byId = new Map(group.map(ticket => [ticketId(ticket), ticket]));
+    const visible = Array.from(document.querySelectorAll('#tbody [data-ticket]'),
+      row => byId.get(row.dataset.ticket)).filter(Boolean);
+    if (!visible.includes(source) || !visible.includes(target)) {
+      showToast('Cannot reorder: expand the Jira Project and try again.');
+      return;
+    }
+    const reordered = visible.filter(ticket => ticket !== source);
+    reordered.splice(reordered.indexOf(target) + (after ? 1 : 0), 0, source);
+    if (visible.every((ticket, index) => ticket === reordered[index])) return;
+    // Replace only visible slots, keeping hidden tickets in place.
+    let index = 0;
+    group.map(ticket => matchesFilter(ticket) ? reordered[index++] : ticket)
+      .forEach((ticket, order) => { ticket.manualOrder = order; });
+    saveData();
+    render();
+    const row = Array.from(document.querySelectorAll('#tbody [data-ticket]'))
+      .find(element => element.dataset.ticket === sourceId);
+    const button = row && row.querySelector('[data-order-action="' + focusAction + '"]');
+    (button && !button.disabled ? button : row && row.querySelector('.drag-handle'))?.focus();
+    showToast(sourceId + ' moved to position ' + (reordered.indexOf(source) + 1) +
+      ' of ' + reordered.length + ' visible tickets in ' + source.prefix + '.');
+  }
+
+  function clearTicketDrag() {
+    draggedTicketId = null;
+    document.querySelectorAll('.ticket-dragging, .drop-before, .drop-after')
+      .forEach(row => row.classList.remove('ticket-dragging', 'drop-before', 'drop-after'));
+  }
+
+  function createTicketOrderControls(ticket, visible) {
+    const id = ticketId(ticket);
+    const index = visible.indexOf(ticket);
+    const controls = document.createElement('span');
+    controls.className = 'ticket-order';
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'drag-handle';
+    handle.dataset.orderAction = 'drag';
+    handle.draggable = visible.length > 1;
+    handle.disabled = visible.length < 2;
+    handle.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3h2v2H5zm4 0h2v2H9zM5 7h2v2H5zm4 0h2v2H9zM5 11h2v2H5zm4 0h2v2H9z" fill="currentColor"/></svg>';
+    handle.title = 'Reorder ' + id + ' within ' + ticket.prefix + '. Drag or use Arrow Up / Arrow Down.';
+    handle.setAttribute('aria-label', handle.title);
+    handle.addEventListener('keydown', event => {
+      const direction = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+      if (!direction) return;
+      event.preventDefault();
+      const target = visible[index + direction];
+      if (target) reorderTicket(id, ticketId(target), direction > 0);
+    });
+    handle.addEventListener('dragstart', event => {
+      clearTicketDrag();
+      draggedTicketId = id;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', id);
+      handle.closest('tr').classList.add('ticket-dragging');
+    });
+    handle.addEventListener('dragend', clearTicketDrag);
+    controls.appendChild(handle);
+    [-1, 1].forEach(direction => {
+      const button = document.createElement('button');
+      const action = direction < 0 ? 'up' : 'down';
+      button.type = 'button';
+      button.dataset.orderAction = action;
+      button.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="' +
+        (direction < 0 ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4') + '" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+      button.title = 'Move ' + id + ' ' + action + ' within ' + ticket.prefix;
+      button.setAttribute('aria-label', button.title);
+      const target = visible[index + direction];
+      button.disabled = !target;
+      button.addEventListener('click', () => reorderTicket(id, ticketId(target), direction > 0, action));
+      controls.appendChild(button);
+    });
+    return controls;
+  }
+
+  const ticketBody = document.getElementById('tbody');
+  ticketBody.addEventListener('dragover', event => {
+    const row = event.target.closest('tr[data-ticket]');
+    const source = tickets.find(ticket => ticketId(ticket) === draggedTicketId);
+    const target = row && tickets.find(ticket => ticketId(ticket) === row.dataset.ticket);
+    ticketBody.querySelectorAll('.drop-before, .drop-after')
+      .forEach(element => element.classList.remove('drop-before', 'drop-after'));
+    if (!source || !target || source === target || source.prefix !== target.prefix) {
+      if (draggedTicketId) event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = row.getBoundingClientRect();
+    row.classList.add(event.clientY > rect.top + rect.height / 2 ? 'drop-after' : 'drop-before');
+  });
+  ticketBody.addEventListener('dragleave', event => {
+    if (!ticketBody.contains(event.relatedTarget)) {
+      ticketBody.querySelectorAll('.drop-before, .drop-after')
+        .forEach(row => row.classList.remove('drop-before', 'drop-after'));
+    }
+  });
+  ticketBody.addEventListener('drop', event => {
+    if (!draggedTicketId) return;
+    event.preventDefault();
+    const sourceId = draggedTicketId;
+    const row = event.target.closest('tr[data-ticket]');
+    const after = row && row.classList.contains('drop-after');
+    clearTicketDrag();
+    if (row) reorderTicket(sourceId, row.dataset.ticket, after);
+    else showToast('Drop on a ticket in the same Jira Project.');
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') clearTicketDrag();
+  });
 
   function createTicketSelect(field, id, options, value, colorMap) {
     const select = document.createElement('select');
@@ -2544,6 +2697,7 @@
   }
 
   function render() {
+    clearTicketDrag();
     renderStats();
     renderFilters();
     renderActionOwners();
@@ -2607,6 +2761,7 @@
             link.textContent = id;
             ticketCell.appendChild(link);
           }
+          ticketCell.appendChild(createTicketOrderControls(t, visible));
           row.appendChild(ticketCell);
 
           function addCell(control, labelText) {
@@ -2926,7 +3081,8 @@
   }
 
   function copyFilteredIds() {
-    const ids = tickets.filter(matchesFilter).map(ticketId);
+    const ids = getPrefixes().flatMap(prefix =>
+      tickets.filter(ticket => ticket.prefix === prefix && matchesFilter(ticket)).sort(ticketSort).map(ticketId));
     if (!ids.length) {
       showToast('No tickets match your filters');
       return;
@@ -2935,7 +3091,7 @@
   }
 
   function exportJSON() {
-    const data = { exportedAt: new Date().toISOString(), version: 5, tickets, actionOwners, discussionTopics, topicDrafts };
+    const data = { exportedAt: new Date().toISOString(), version: 6, tickets, actionOwners, discussionTopics, topicDrafts };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2958,6 +3114,12 @@
       throw new Error('Ticket ID must contain a Jira Project and numeric ID');
     }
     const ticket = { prefix, num };
+    if (source.manualOrder !== undefined) {
+      if (!Number.isSafeInteger(source.manualOrder) || source.manualOrder < 0) {
+        throw new Error('Manual order must be a non-negative safe integer');
+      }
+      ticket.manualOrder = source.manualOrder;
+    }
     if (source.discussionTopic !== undefined) {
       ticket.discussionTopic = normalizeTopics([source.discussionTopic])[0];
     }
@@ -3014,6 +3176,7 @@
           edd: imported.edd || '',
           actionOwner: imported.actionOwner || '',
           remarks: imported.remarks || '',
+          ...(imported.manualOrder !== undefined ? { manualOrder: imported.manualOrder } : {}),
           ...(imported.discussionTopic ? { discussionTopic: imported.discussionTopic } : {})
         };
         indexById.set(id, nextTickets.length);

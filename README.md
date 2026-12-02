@@ -57,6 +57,32 @@ these snapshots rather than overwrite topics or priority; refresh older tabs
 and update offline HTML copies before using them again. Version 1 and 2
 snapshots and older JSON backups remain readable.
 
+## Ticket order
+
+Drag the grip below a ticket ID onto the upper or lower half of another ticket
+to place it before or after that ticket. Tickets can only move within their
+current **Jira Project**. Use the up/down buttons on touch screens, or focus the
+grip and press Arrow Up / Arrow Down with a keyboard. Escape cancels a drag.
+
+Reordering uses the same browser backup and GitHub sync workflow as edits:
+connect and sync to share the order; other devices load GitHub updates to see it.
+While filtering, only visible tickets exchange positions; hidden tickets keep
+their slots. Unchanged projects still sort by priority, then ticket number.
+Once manually ordered, a project keeps that order when priorities change.
+New tickets (including converted discussion topics) follow manually ordered
+tickets, using the usual priority/number order among themselves. Deleting a
+ticket does not change the remaining tickets' relative order.
+
+JSON backups preserve order. Importing JSON merges explicit order values;
+tickets without an order retain any existing order. Equal imported order values
+use priority/number as a tie-breaker. Markdown exports and copied filtered IDs
+follow the displayed order, but markdown/CSV imports do not carry manual order.
+
+Manual order uses snapshot version 4 and JSON backup version 6. Snapshot versions
+1–3 and older backups remain readable. Refresh older tabs and update offline HTML
+copies before loading ordered data: older trackers reject version 4 snapshots,
+and older JSON importers do not preserve manual order.
+
 The Jira browse URL is loaded from private `settings.json` on connection and
 cached in the browser for offline use. The tracker can also save a browser-only
 override. The URL is not published with the interface. HTML file autosave is
@@ -73,3 +99,10 @@ its active count includes filters inside the collapsed section. Export, backup, 
 connection controls remain available under **Tools & settings**.
 An empty tracker offers add, import and connect actions; when loaded items are
 hidden by filters, **Reset filters** shows them again without changing data.
+
+## Development checks
+
+The app remains a standalone `index.html`; no build is required. With Node.js
+20 or newer, run `npm ci`, `npx playwright install chromium`, then `npm test`.
+The browser tests use synthetic tickets and intercept all network requests,
+including GitHub reads and writes; no private repository data or token is needed.
