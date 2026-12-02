@@ -516,6 +516,27 @@
   }
 
   .hidden { display: none !important; }
+  .config-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; margin: 24px 0; }
+  .config-nav { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+  .config-nav .btn { text-align: left; }
+  .config-main { min-width: 0; max-width: 900px; }
+  .config-main h2 { font-size: 20px; margin-bottom: 16px; }
+  .config-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+  .config-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .config-row .config-name { flex: 1 1 180px; }
+  .config-row input[type="text"] { min-width: 0; width: 100%; }
+  .config-row .config-check { flex-direction: row; align-items: center; padding-bottom: 10px; }
+  .config-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .config-add { display: flex; gap: 8px; margin-top: 24px; }
+  .config-add input { flex: 1; min-width: 0; }
+  #configError { margin-top: 12px; }
+  #configHelp { color: var(--text-secondary); font-size: 13px; margin-bottom: 16px; }
+  @media (max-width: 700px) {
+    .config-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .config-nav { flex-direction: row; flex-wrap: wrap; }
+    .config-row .config-name { flex-basis: 100%; }
+    .config-actions .btn { min-height: 44px; }
+  }
 
   .delete-btn {
     padding: 2px 8px;
@@ -670,6 +691,7 @@
 <nav class="view-tabs" aria-label="Tracker views">
   <button class="btn btn-primary" id="ticketsTab" aria-pressed="true">Jira tickets</button>
   <button class="btn" id="topicsTab" aria-pressed="false">Discussion topics</button>
+  <button class="btn" id="configTab" aria-pressed="false">Config</button>
 </nav>
 <div class="toolbar">
   <div class="toolbar-group jira-only" role="group" aria-label="Filters">
@@ -723,15 +745,6 @@
   <span class="toolbar-label">View</span>
   <button class="btn" id="expandAll">Expand all</button>
   <button class="btn" id="collapseAll">Collapse all</button>
-  <details class="multi-filter" id="ownerManager">
-    <summary class="select">Action owners</summary>
-    <div class="multi-options">
-      <label for="ownerName">Add action owner</label>
-      <input class="search" id="ownerName" type="text" autocomplete="off">
-      <button class="btn" id="addOwner" type="button">Add</button>
-      <div id="ownerList"></div>
-    </div>
-  </details>
   </div>
   <div class="toolbar-group" role="group" aria-label="Data">
   <span class="toolbar-label">Data</span>
@@ -834,6 +847,29 @@
       <tbody id="topicsBody"></tbody>
     </table>
     <div class="empty hidden" id="topicsEmpty"></div>
+  </div>
+</section>
+
+<section id="configView" class="hidden" aria-label="Configuration">
+  <div class="config-layout">
+    <nav class="config-nav" aria-label="Configuration lists">
+      <button class="btn" data-config-list="ticketStatuses">Ticket Status</button>
+      <button class="btn" data-config-list="ticketTypes">Ticket Type</button>
+      <button class="btn" data-config-list="priorities">Priority</button>
+      <button class="btn" data-config-list="topicStatuses">Discussion topic Status</button>
+      <button class="btn" data-config-list="actionOwners">Action owners</button>
+    </nav>
+    <div class="config-main">
+      <h2 id="configTitle">Ticket Status</h2>
+      <p id="configHelp">Used values cannot be renamed or removed. Reassign them in tickets and topics first.</p>
+      <p id="configError" class="filter-error" role="alert"></p>
+      <div id="configDefault"></div>
+      <form class="config-add" id="configAdd">
+        <input class="search" id="configName" aria-label="New option name" placeholder="New option name" maxlength="80" required>
+        <button class="btn btn-primary" type="submit">Add option</button>
+      </form>
+      <div id="configRows"></div>
+    </div>
   </div>
 </section>
 
@@ -975,16 +1011,16 @@
   let localDataExists = false;
   const loadMessages = [];
 
-  const TYPE_OPTIONS = ['e-form', 'FMS', 'Java', 'Others'];
-  const PRIORITY_OPTIONS = ['P1', 'P2', 'P2 Inno', 'P3', 'P4', 'P97', 'P99'];
+  let TYPE_OPTIONS = ['e-form', 'FMS', 'Java', 'Others'];
+  let PRIORITY_OPTIONS = ['P1', 'P2', 'P2 Inno', 'P3', 'P4', 'P97', 'P99'];
 
-  const STATUS_OPTIONS = [
+  let STATUS_OPTIONS = [
     'Not Start', 'To Clarify Requirement', 'Pending resources', 'Dev', 'UAT', 'UAT with follow up',
     'On Hold', 'Blocked', 'Pending Migration', 'Completed', 'KIV',
     'Cancelled', 'Suggest KIV/Cancel'
   ];
 
-  const STATUS_COLORS = {
+  let STATUS_COLORS = {
     'Dev': 'var(--accent)',
     'Not Start': 'var(--status-neutral)',
     'To Clarify Requirement': 'var(--status-amber)',
@@ -1000,7 +1036,7 @@
     'Cancelled': 'var(--status-neutral)'
   };
 
-  const PRIORITY_COLORS = {
+  let PRIORITY_COLORS = {
     'P1': 'var(--danger)',
     'P2': 'var(--warning)',
     'P2 Inno': 'var(--warning)',
@@ -1009,7 +1045,7 @@
     'P97': 'var(--text-tertiary)',
     'P99': 'var(--text-quaternary)'
   };
-  const TOPIC_STATUS_COLORS = {
+  let TOPIC_STATUS_COLORS = {
     'Under discussion': 'var(--status-neutral)', 'Pending feedback': 'var(--status-amber)',
     'Ready for Jira': 'var(--status-green)', 'On hold': 'var(--status-orange)', 'Closed': 'var(--status-neutral)'
   };
@@ -1037,10 +1073,90 @@
   let hideDone = true;
   let draggedOrder = null;
 
-  const DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
-  const TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
+  let DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
+  let TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
+  const CONFIG_COLORS = {
+    Neutral: 'var(--status-neutral)', Blue: 'var(--accent)', Amber: 'var(--status-amber)',
+    Orange: 'var(--status-orange)', Purple: 'var(--status-purple)', Teal: 'var(--status-teal)',
+    Green: 'var(--status-green)', Red: 'var(--danger)', Warning: 'var(--warning)',
+    Positive: 'var(--positive)', Muted: 'var(--text-tertiary)', Subtle: 'var(--text-quaternary)'
+  };
+  const DEFAULT_CONFIG = {
+    ticketStatuses: STATUS_OPTIONS.map(value => ({ value, color: STATUS_COLORS[value], done: DONE_STATUSES.includes(value) })),
+    ticketTypes: TYPE_OPTIONS.slice(),
+    priorities: PRIORITY_OPTIONS.map(value => ({ value, color: PRIORITY_COLORS[value], rank: parseInt(value.slice(1), 10) })),
+    topicStatuses: TOPIC_STATUSES.map(value => ({ value, color: TOPIC_STATUS_COLORS[value] })),
+    defaultTicketStatus: 'Not Start', defaultTopicStatus: 'Under discussion'
+  };
+  let config = structuredClone(DEFAULT_CONFIG);
+  let configList = 'ticketStatuses';
 
-  function normalizeTopics(data) {
+  function validOptionName(value) {
+    return typeof value === 'string' && value === value.trim() && value.length > 0 && value.length <= 80 &&
+      !/[\u0000-\u001f\u007f]/.test(value) && !['none', '__none__'].includes(value.toLowerCase());
+  }
+
+  function normalizeConfig(source) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Shared config is missing or invalid');
+    const result = {};
+    for (const key of ['ticketStatuses', 'ticketTypes', 'priorities', 'topicStatuses']) {
+      const list = source[key];
+      if (!Array.isArray(list) || (key.endsWith('Statuses') && !list.length)) throw new Error('Invalid config list: ' + key);
+      const seen = new Set();
+      result[key] = list.map(item => {
+        const value = key === 'ticketTypes' ? item : item && item.value;
+        if (!validOptionName(value) || seen.has(value.toLowerCase())) throw new Error('Invalid or duplicate option in ' + key);
+        seen.add(value.toLowerCase());
+        if (key === 'ticketTypes') return value;
+        if (!Object.values(CONFIG_COLORS).includes(item.color) ||
+            (key === 'priorities' && (!Number.isSafeInteger(item.rank) || item.rank < 0)) ||
+            (key === 'ticketStatuses' && typeof item.done !== 'boolean')) throw new Error('Invalid option semantics in ' + key);
+        return { value, color: item.color, ...(key === 'ticketStatuses' ? { done: item.done } : {}),
+          ...(key === 'priorities' ? { rank: item.rank } : {}) };
+      });
+    }
+    for (const [field, key] of [['defaultTicketStatus', 'ticketStatuses'], ['defaultTopicStatus', 'topicStatuses']]) {
+      if (!result[key].some(item => item.value === source[field])) throw new Error('Invalid config default: ' + field);
+      result[field] = source[field];
+    }
+    return result;
+  }
+
+  function applyConfig(next) {
+    config = normalizeConfig(next);
+    TYPE_OPTIONS = config.ticketTypes.slice();
+    PRIORITY_OPTIONS = config.priorities.map(item => item.value);
+    STATUS_OPTIONS = config.ticketStatuses.map(item => item.value);
+    TOPIC_STATUSES = config.topicStatuses.map(item => item.value);
+    DONE_STATUSES = config.ticketStatuses.filter(item => item.done).map(item => item.value);
+    STATUS_COLORS = Object.fromEntries(config.ticketStatuses.map(item => [item.value, item.color]));
+    PRIORITY_COLORS = Object.fromEntries(config.priorities.map(item => [item.value, item.color]));
+    TOPIC_STATUS_COLORS = Object.fromEntries(config.topicStatuses.map(item => [item.value, item.color]));
+  }
+
+  function allTopics(ticketList = tickets, topics = discussionTopics) {
+    return topics.concat(ticketList.filter(ticket => ticket.discussionTopic).map(ticket => ticket.discussionTopic));
+  }
+
+  function validateOwners(owners) {
+    if (!Array.isArray(owners) || owners.some(owner => typeof owner !== 'string' || !owner || owner !== owner.trim()) ||
+        new Set(owners.map(owner => owner.toLowerCase())).size !== owners.length) throw new Error('Invalid or duplicate action owner');
+    return owners.slice();
+  }
+
+  function validateReferences(next, owners, ticketList = tickets, topics = discussionTopics) {
+    normalizeTickets(ticketList, next, false);
+    normalizeTopics(allTopics(ticketList, topics), next);
+    const ownerNames = new Set(owners.map(owner => owner.toLowerCase()));
+    if ([...ticketList, ...allTopics(ticketList, topics)].some(item => {
+      const owner = (item.actionOwner || '').trim().toLowerCase();
+      return owner && !ownerNames.has(owner);
+    })) {
+      throw new Error('Action owner is still used by a ticket or topic');
+    }
+  }
+
+  function normalizeTopics(data, options = config) {
     if (!Array.isArray(data)) throw new Error('Invalid discussion topics');
     const ids = new Set();
     return data.map(topic => {
@@ -1048,8 +1164,8 @@
           typeof topic.id !== 'string' || !topic.id || ids.has(topic.id) ||
           typeof topic.title !== 'string' || !topic.title.trim() ||
           typeof topic.project !== 'string' || (topic.project && !/^[A-Z][A-Z0-9]*$/.test(topic.project)) ||
-          !TOPIC_STATUSES.includes(topic.status) ||
-          (topic.priority !== undefined && (typeof topic.priority !== 'string' || (topic.priority && !PRIORITY_OPTIONS.includes(topic.priority)))) ||
+          !options.topicStatuses.some(item => item.value === topic.status) ||
+          (topic.priority !== undefined && (typeof topic.priority !== 'string' || (topic.priority && !options.priorities.some(item => item.value === topic.priority)))) ||
           !['actionOwner', 'lastReview', 'edd', 'remarks'].every(field => typeof topic[field] === 'string') ||
           (topic.lastReview && reviewAge(topic.lastReview) === null) ||
           (topic.edd && reviewAge(topic.edd) === null)) {
@@ -1075,8 +1191,10 @@
     });
   }
 
-  function normalizeStatus(status) {
+  function normalizeStatus(status, options = config, legacy = true) {
     const value = status || '';
+    if (options.ticketStatuses.some(item => item.value === value)) return value;
+    if (!value) return options.defaultTicketStatus;
     const aliases = {
       '': 'Not Start', 'Not started': 'Not Start', 'Open': 'Not Start',
       'UAT Completed': 'Pending Migration', 'PROD': 'Completed',
@@ -1084,8 +1202,8 @@
       'Requirement not clear': 'To Clarify Requirement',
       'Requirement no clear': 'To Clarify Requirement'
     };
-    const normalized = Object.prototype.hasOwnProperty.call(aliases, value) ? aliases[value] : value;
-    if (STATUS_OPTIONS.indexOf(normalized) === -1) {
+    const normalized = legacy && Object.prototype.hasOwnProperty.call(aliases, value) ? aliases[value] : value;
+    if (!options.ticketStatuses.some(item => item.value === normalized)) {
       throw new Error('Unsupported status: ' + value);
     }
     return normalized;
@@ -1109,7 +1227,7 @@
       .filter(item => typeof item === 'string' && item))];
   }
 
-  function normalizeTickets(data) {
+  function normalizeTickets(data, options = config, legacy = true) {
     return data.map(t => {
       if (!t || typeof t.prefix !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(t.prefix) ||
           typeof t.num !== 'string' || !/^\d+$/.test(t.num)) {
@@ -1119,30 +1237,30 @@
         throw new Error('Invalid manual order for ' + ticketId(t));
       }
       let priority = t.priority || '';
-      if (!priority && t.remarks) {
+      if (legacy && !priority && t.remarks) {
         const match = t.remarks.match(/\b(P\d+)\b/);
-        if (match && PRIORITY_OPTIONS.indexOf(match[1]) >= 0) {
+        if (match && options.priorities.some(item => item.value === match[1])) {
           priority = match[1];
         }
       }
       let type = typeof t.type === 'string' ? t.type : '';
       const prefix = t.prefix.toUpperCase();
-      if (type.toLowerCase() === 'e-form') {
+      if (legacy && type.toLowerCase() === 'e-form' && options.ticketTypes.includes('e-form')) {
         type = 'e-form';
-      } else if (prefix === 'OBF' && !type) {
+      } else if (legacy && prefix === 'OBF' && !type && options.ticketTypes.includes('e-form')) {
         type = 'e-form';
       }
-      if (type && !TYPE_OPTIONS.includes(type)) throw new Error('Unsupported type for ' + ticketId(t) + ': ' + type);
-      if (priority && !PRIORITY_OPTIONS.includes(priority)) throw new Error('Unsupported priority for ' + ticketId(t) + ': ' + priority);
+      if (type && !options.ticketTypes.includes(type)) throw new Error('Unsupported type for ' + ticketId(t) + ': ' + type);
+      if (priority && !options.priorities.some(item => item.value === priority)) throw new Error('Unsupported priority for ' + ticketId(t) + ': ' + priority);
       const lastReview = t.lastReview || '';
       if (lastReview && reviewAge(lastReview) === null) {
         throw new Error('Invalid Last review date for ' + ticketId(t));
       }
-      if (t.discussionTopic !== undefined) normalizeTopics([t.discussionTopic]);
+      if (t.discussionTopic !== undefined) normalizeTopics([t.discussionTopic], options);
       return {
         ...t,
         prefix,
-        status: normalizeStatus(t.status),
+        status: normalizeStatus(t.status, options, legacy),
         foDashboard: normalizeFoDashboard(t.foDashboard),
         edd: normalizeEdd(t.edd),
         lastReview,
@@ -1156,7 +1274,7 @@
 
   function readSnapshot(text) {
     const state = JSON.parse(text);
-    if (!state || ![1, 2, 3, 4].includes(state.version) || !Array.isArray(state.tickets) ||
+    if (!state || ![1, 2, 3, 4, 5].includes(state.version) || !Array.isArray(state.tickets) ||
         !state.tickets.every(t => t && typeof t.prefix === 'string' && typeof t.num === 'string' &&
           ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'edd', 'actionOwner'].every(field => t[field] === undefined || typeof t[field] === 'string') &&
           (t.foDashboard === undefined || typeof t.foDashboard === 'boolean') &&
@@ -1167,9 +1285,14 @@
       throw new Error('Invalid saved tracker state');
     }
     if (state.version >= 2 && state.discussionTopics === undefined) throw new Error('Discussion topics missing from saved tracker state');
-    const topics = normalizeTopics(state.discussionTopics === undefined ? [] : state.discussionTopics);
+    const options = state.version >= 5 || state.config !== undefined ? normalizeConfig(state.config) : structuredClone(DEFAULT_CONFIG);
+    const topics = normalizeTopics(state.discussionTopics === undefined ? [] : state.discussionTopics, options);
+    const ticketList = normalizeTickets(state.tickets, options, state.version < 5 && state.config === undefined);
+    const owners = state.version >= 5 ? validateOwners(state.actionOwners) :
+      collectActionOwners(state.actionOwners || [], [...ticketList, ...allTopics(ticketList, topics)]);
+    validateReferences(options, owners, ticketList, topics);
     normalizeTopicDrafts(state.topicDrafts === undefined ? [] : state.topicDrafts, topics);
-    return state;
+    return { ...state, config: options, tickets: ticketList, discussionTopics: topics, actionOwners: owners };
   }
 
   function loadData() {
@@ -1188,7 +1311,6 @@
       const raw = localStorage.getItem(RECOVERY_KEY);
       if (raw) {
         recovery = readSnapshot(raw);
-        normalizeTickets(recovery.tickets);
       }
     } catch (error) {
       console.error('Cannot read browser recovery data:', error);
@@ -1201,51 +1323,19 @@
       useRecovery = confirm('This HTML file and its browser backup have both changed.\n\nOK: restore the browser backup.\nCancel: keep the data in this HTML file.');
       loadMessages.push(useRecovery ? 'You chose to restore the browser backup.' : 'You chose to keep the HTML file data instead of the conflicting browser backup.');
     }
-    let state = useRecovery ? recovery : embedded;
+    const state = useRecovery ? recovery : embedded;
     if (state) {
-      try {
-        tickets = normalizeTickets(state.tickets);
-      } catch (error) {
-        console.error('Cannot normalize saved tracker data:', error);
-        if (!useRecovery && recovery) {
-          try {
-            tickets = normalizeTickets(recovery.tickets);
-            state = recovery;
-            useRecovery = true;
-            loadMessages.push('The HTML copy contains invalid ticket data. Loaded the browser recovery copy instead.');
-          } catch (recoveryError) {
-            console.error('Cannot normalize browser recovery data:', recoveryError);
-            state = null;
-          }
-        } else if (useRecovery && embedded) {
-          try {
-            tickets = normalizeTickets(embedded.tickets);
-            state = embedded;
-            useRecovery = false;
-            loadMessages.push('The browser recovery copy contains invalid ticket data. Loaded the HTML copy instead.');
-          } catch (embeddedError) {
-            console.error('Cannot normalize embedded tracker data:', embeddedError);
-            state = null;
-          }
-        } else {
-          state = null;
-        }
-        if (!state) {
-          tickets = [];
-          loadMessages.push('Saved ticket data is invalid. No fallback ticket list was loaded. Export or repair the data before editing.');
-        }
+      tickets = state.tickets;
+      applyConfig(state.config);
+      discussionTopics = state.discussionTopics;
+      topicDrafts = normalizeTopicDrafts(state.topicDrafts || [], discussionTopics);
+      actionOwners = state.actionOwners;
+      stateSavedAt = state.savedAt;
+      localDataExists = useRecovery || state.version >= 5 || tickets.length > 0 || discussionTopics.length > 0;
+      if (useRecovery) {
+        loadMessages.push('Recovered browser changes. Connect to GitHub to compare and sync them.');
       }
-      if (state) {
-        discussionTopics = normalizeTopics(state.discussionTopics || []);
-        topicDrafts = normalizeTopicDrafts(state.topicDrafts || [], discussionTopics);
-        actionOwners = collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? tickets : []);
-        stateSavedAt = state.savedAt;
-        localDataExists = useRecovery || tickets.length > 0 || discussionTopics.length > 0;
-        if (useRecovery) {
-          loadMessages.push('Recovered browser changes. Connect to GitHub to compare and sync them.');
-        }
-        return;
-      }
+      return;
     }
     tickets = [];
     loadMessages.push('No valid ticket data or browser recovery copy was found.');
@@ -1290,12 +1380,13 @@
 
   function snapshot() {
     return {
-      version: 4,
+      version: 5,
       savedAt: stateSavedAt,
       tickets: tickets,
       actionOwners,
       discussionTopics,
-      topicDrafts
+      topicDrafts,
+      config
     };
   }
 
@@ -1327,59 +1418,183 @@
     document.querySelectorAll('select[data-field="actionOwner"]').forEach(select => {
       populateActionOwnerOptions(select, select.value);
     });
-    const manager = document.getElementById('ownerList');
-    manager.replaceChildren(...actionOwners.map(name => {
-      const row = document.createElement('div');
-      row.className = 'owner-list-row';
-      const label = document.createElement('span');
-      label.textContent = name;
+  }
+
+  function commitConfig(next, owners = actionOwners) {
+    try {
+      if (recoveryNeedsRepair) throw new Error('Repair browser recovery data before editing config');
+      const validated = normalizeConfig(next);
+      validateOwners(owners);
+      validateReferences(validated, owners);
+      applyConfig(validated);
+      actionOwners = owners.slice();
+      saveData();
+      refreshFilterResults();
+      render();
+      renderTopics(true);
+      renderConfig();
+      saveViewState();
+      showToast(browserBackupError ? 'Config changed; browser backup failed' : 'Config saved');
+      return true;
+    } catch (error) {
+      document.getElementById('configError').textContent = error.message;
+      return false;
+    }
+  }
+
+  function optionInUse(key, value) {
+    const topics = allTopics();
+    if (key === 'ticketStatuses') return tickets.some(ticket => ticket.status === value);
+    if (key === 'ticketTypes') return tickets.some(ticket => ticket.type === value);
+    if (key === 'topicStatuses') return topics.some(topic => topic.status === value);
+    if (key === 'priorities') return [...tickets, ...topics].some(item => item.priority === value);
+    return [...tickets, ...topics].some(item => (item.actionOwner || '').trim().toLowerCase() === value.toLowerCase());
+  }
+
+  function renderConfig() {
+    const focusedRow = document.activeElement.closest('.config-row');
+    const focusedIndex = focusedRow ? Array.from(document.getElementById('configRows').children).indexOf(focusedRow) : -1;
+    const key = configList;
+    const plain = key === 'ticketTypes' || key === 'actionOwners';
+    const list = key === 'actionOwners' ? actionOwners : config[key];
+    document.getElementById('configError').textContent = '';
+    document.querySelectorAll('[data-config-list]').forEach(button => {
+      const active = button.dataset.configList === key;
+      button.classList.toggle('btn-primary', active);
+      button.setAttribute('aria-pressed', String(active));
+      if (active) document.getElementById('configTitle').textContent = button.textContent;
+    });
+    const defaultRoot = document.getElementById('configDefault');
+    defaultRoot.replaceChildren();
+    const defaultField = key === 'ticketStatuses' ? 'defaultTicketStatus' : key === 'topicStatuses' ? 'defaultTopicStatus' : '';
+    if (defaultField) {
+      const label = document.createElement('label');
+      label.textContent = 'Default status ';
+      const select = document.createElement('select');
+      select.className = 'select';
+      select.setAttribute('aria-label', 'Default status');
+      list.forEach(item => select.add(new Option(item.value, item.value)));
+      select.value = config[defaultField];
+      select.addEventListener('change', () => {
+        if (!commitConfig({ ...config, [defaultField]: select.value })) select.value = config[defaultField];
+      });
+      label.append(select);
+      defaultRoot.append(label);
+    }
+    document.getElementById('configRows').replaceChildren(...list.map((item, index) => {
+      const value = plain ? item : item.value;
+      const row = document.createElement('form');
+      row.className = 'config-row';
+      row.dataset.option = value;
+      row.setAttribute('aria-label', value);
+      function field(labelText, control, className = '') {
+        const label = document.createElement('label');
+        label.className = className;
+        label.append(document.createTextNode(labelText), control);
+        row.append(label);
+        return control;
+      }
+      const name = document.createElement('input');
+      name.type = 'text';
+      name.className = 'search';
+      name.value = value;
+      name.maxLength = 80;
+      name.required = true;
+      field('Name', name, 'config-name');
+      let color, done, rank;
+      if (!plain) {
+        color = document.createElement('select');
+        color.className = 'select';
+        Object.entries(CONFIG_COLORS).forEach(([label, code]) => color.add(new Option(label, code)));
+        color.value = item.color;
+        field('Color', color);
+      }
+      if (key === 'ticketStatuses') {
+        done = document.createElement('input');
+        done.type = 'checkbox';
+        done.checked = item.done;
+        field('Done', done, 'config-check');
+      }
+      if (key === 'priorities') {
+        rank = document.createElement('input');
+        rank.type = 'number';
+        rank.className = 'select';
+        rank.min = '0';
+        rank.max = String(Number.MAX_SAFE_INTEGER);
+        rank.step = '1';
+        rank.required = true;
+        rank.value = item.rank;
+        rank.style.width = '110px';
+        field('Sort rank', rank);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'config-actions';
+      const save = document.createElement('button');
+      save.type = 'submit';
+      save.className = 'btn';
+      save.textContent = 'Save';
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'btn';
+      remove.className = 'btn btn-danger';
       remove.textContent = 'Remove';
-      remove.setAttribute('aria-label', 'Remove action owner ' + name);
-      remove.addEventListener('click', event => {
-        event.stopPropagation();
-        actionOwners = actionOwners.filter(owner => owner !== name);
-        saveData();
-        renderActionOwners();
-        renderActionOwnerFilter();
-        renderTopics(true);
-      });
-      row.append(label, remove);
+      function change(removing) {
+        const nextName = name.value.trim();
+        if ((removing || nextName !== value) && optionInUse(key, value)) {
+          document.getElementById('configError').textContent = 'This value is in use, including any converted topic history. Reassign references before renaming or removing it.';
+          return;
+        }
+        if (removing && defaultField && config[defaultField] === value) {
+          document.getElementById('configError').textContent = 'Choose another default status before removing this value.';
+          return;
+        }
+        if (removing && !confirm('Remove "' + value + '"?')) return;
+        const next = structuredClone(config);
+        const values = list.slice();
+        if (removing) values.splice(index, 1);
+        else values[index] = plain ? nextName : { value: nextName, color: color.value,
+          ...(done ? { done: done.checked } : {}), ...(rank ? { rank: Number(rank.value) } : {}) };
+        if (key === 'actionOwners') commitConfig(next, values);
+        else {
+          next[key] = values;
+          if (!removing && defaultField && next[defaultField] === value) next[defaultField] = nextName;
+          commitConfig(next);
+        }
+      }
+      row.addEventListener('submit', event => { event.preventDefault(); change(false); });
+      remove.addEventListener('click', () => change(true));
+      actions.append(save, remove);
+      row.append(actions);
       return row;
     }));
+    if (focusedIndex >= 0) {
+      const rows = document.getElementById('configRows').children;
+      const replacement = rows[Math.min(focusedIndex, rows.length - 1)];
+      (replacement ? replacement.querySelector('input') : document.getElementById('configName')).focus();
+    }
   }
 
-  function addActionOwner() {
-    const input = document.getElementById('ownerName');
-    const name = input.value.trim();
-    if (!name) {
-      showToast('Enter an action owner');
-      return;
-    }
-    const next = collectActionOwners(actionOwners, [{ actionOwner: name }]);
-    if (next.length === actionOwners.length) {
-      showToast('Action owner already exists');
-      return;
-    }
-    actionOwners = next;
-    input.value = '';
-    saveData();
-    renderActionOwners();
-    renderActionOwnerFilter();
-    renderTopics(true);
-  }
-  document.getElementById('addOwner').addEventListener('click', addActionOwner);
-  document.getElementById('ownerName').addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      addActionOwner();
-    }
+  document.querySelectorAll('[data-config-list]').forEach(button => button.addEventListener('click', () => {
+    configList = button.dataset.configList;
+    document.getElementById('configName').value = '';
+    renderConfig();
+  }));
+  document.getElementById('configAdd').addEventListener('submit', event => {
+    event.preventDefault();
+    const input = document.getElementById('configName');
+    const value = input.value.trim();
+    const next = structuredClone(config);
+    let owners = actionOwners;
+    if (configList === 'actionOwners') owners = [...actionOwners, value];
+    else next[configList].push(configList === 'ticketTypes' ? value : {
+      value, color: CONFIG_COLORS.Neutral,
+      ...(configList === 'ticketStatuses' ? { done: false } : {}),
+      ...(configList === 'priorities' ? { rank: Math.max(0, ...config.priorities.map(item => item.rank)) + 1 } : {})
+    });
+    if (commitConfig(next, owners)) { input.value = ''; input.focus(); }
   });
 
-  function syncContent(ticketList = tickets, owners = actionOwners, topics = discussionTopics) {
-    return JSON.stringify({ tickets: ticketList, actionOwners: owners, discussionTopics: topics });
+  function syncContent(ticketList = tickets, owners = actionOwners, topics = discussionTopics, options = config) {
+    return JSON.stringify({ tickets: ticketList, actionOwners: owners, discussionTopics: topics, config: options });
   }
 
   function saveViewState() {
@@ -1555,9 +1770,8 @@
     const file = await githubRequest('GET');
     const state = readSnapshot(decodeGithubFile(file));
     if (state.topicDrafts && state.topicDrafts.length) throw new Error('GitHub data contains unsaved discussion drafts; repair it before connecting.');
-    const remoteTickets = normalizeTickets(state.tickets);
-    return { sha: file.sha, state, tickets: remoteTickets, topics: normalizeTopics(state.discussionTopics || []),
-      owners: collectActionOwners(state.actionOwners || [], state.actionOwners === undefined ? remoteTickets : []) };
+    return { sha: file.sha, state, tickets: state.tickets, topics: state.discussionTopics,
+      owners: state.actionOwners, config: state.config };
   }
 
   function finishGithubOperation() {
@@ -1652,7 +1866,7 @@
       await loadGithubJiraSettings();
       if (topicDrafts.length) throw new Error('Fix invalid discussion fields before loading GitHub data.');
       const local = syncContent();
-      const remoteTickets = syncContent(remote.tickets, remote.owners, remote.topics);
+      const remoteTickets = syncContent(remote.tickets, remote.owners, remote.topics, remote.config);
       if (localDataExists && local !== remoteTickets && local !== syncedTickets) {
         if (!confirm('This browser has unsynced changes that differ from GitHub.\n\nOK: load GitHub data and keep a browser recovery copy of the current data. Export a JSON backup first if needed.\nCancel: keep the current data without connecting.')) {
           githubToken = '';
@@ -1663,6 +1877,7 @@
         updateConflictBackupButton();
       }
       tickets = remote.tickets;
+      applyConfig(remote.config);
       actionOwners = remote.owners;
       discussionTopics = remote.topics;
       stateSavedAt = remote.state.savedAt;
@@ -1675,6 +1890,7 @@
       updateLastUpdated();
       render();
       renderTopics(true);
+      renderConfig();
       if (document.getElementById('rememberGithub').checked) {
         try {
           localStorage.setItem(TOKEN_KEY, token);
@@ -1796,12 +2012,12 @@
         githubToken = previousToken;
         return;
       }
-      const remoteTickets = syncContent(remote.tickets, remote.owners, remote.topics);
+      const remoteTickets = syncContent(remote.tickets, remote.owners, remote.topics, remote.config);
       const lastSyncedAt = new Date().toISOString();
       try {
         localStorage.setItem(RECOVERY_KEY, JSON.stringify({
-          version: 4, savedAt: remote.state.savedAt, tickets: remote.tickets,
-          actionOwners: remote.owners, discussionTopics: remote.topics, baseSavedAt: fileBaseSavedAt
+          version: 5, savedAt: remote.state.savedAt, tickets: remote.tickets, config: remote.config,
+          actionOwners: remote.owners, discussionTopics: remote.topics, topicDrafts: [], baseSavedAt: fileBaseSavedAt
         }));
         localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.tickets));
         localStorage.setItem(SYNC_KEY, JSON.stringify({ sha: remote.sha, tickets: remoteTickets, lastSyncedAt }));
@@ -1820,6 +2036,7 @@
           (rollbackError ? ' Restoring browser storage also failed: ' + rollbackError + '. Export the current data as JSON.' : ' Previous browser data was restored.'));
       }
       tickets = remote.tickets;
+      applyConfig(remote.config);
       actionOwners = remote.owners;
       discussionTopics = remote.topics;
       topicDrafts = [];
@@ -1848,6 +2065,7 @@
       updateLastUpdated();
       render();
       renderTopics(true);
+      renderConfig();
       updateSaveStatus();
       await loadGithubJiraSettings();
     } catch (error) {
@@ -1871,7 +2089,7 @@
       const keys = updateConflictBackupButton();
       if (!keys.length) throw new Error('No local recovery copy found.');
       const state = readSnapshot(localStorage.getItem(keys[keys.length - 1]));
-      const blob = new Blob([JSON.stringify({ version: 5, tickets: state.tickets, actionOwners: state.actionOwners || [], discussionTopics: state.discussionTopics || [], topicDrafts: state.topicDrafts || [] }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ ...state, version: 7 }, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -1951,9 +2169,12 @@
     clearOrderDrag();
     const restored = savedTopicFilters;
     savedTopicFilters = null;
-    const status = restored && TOPIC_STATUSES.includes(restored.status) ? restored.status : document.getElementById('topicStatusFilter').value;
-    const priority = restored && typeof restored.priority === 'string' && (restored.priority === 'none' || PRIORITY_OPTIONS.includes(restored.priority)) ? restored.priority : document.getElementById('topicPriorityFilter').value;
-    const owner = restored && typeof restored.owner === 'string' && (restored.owner === 'none' || restored.owner.startsWith('owner:')) ? restored.owner : document.getElementById('topicOwnerFilter').value;
+    let status = restored && TOPIC_STATUSES.includes(restored.status) ? restored.status : document.getElementById('topicStatusFilter').value;
+    let priority = restored && typeof restored.priority === 'string' && (restored.priority === 'none' || PRIORITY_OPTIONS.includes(restored.priority)) ? restored.priority : document.getElementById('topicPriorityFilter').value;
+    let owner = restored && typeof restored.owner === 'string' && (restored.owner === 'none' || restored.owner.startsWith('owner:')) ? restored.owner : document.getElementById('topicOwnerFilter').value;
+    if (!TOPIC_STATUSES.includes(status)) status = '';
+    if (priority !== 'none' && !PRIORITY_OPTIONS.includes(priority)) priority = '';
+    if (owner !== 'none' && !collectActionOwners(actionOwners, discussionTopics).some(name => 'owner:' + name.toLowerCase() === owner)) owner = '';
     const project = restored && typeof restored.project === 'string' && (restored.project === 'none' || restored.project.startsWith('project:')) ? restored.project : document.getElementById('topicProjectFilter').value;
     if (restored && typeof restored.search === 'string') document.getElementById('topicSearch').value = restored.search;
     updateTopicFilterOptions(status, priority, owner, project);
@@ -2169,7 +2390,9 @@
     document.getElementById('topicTitle').value = topic ? topic.title : '';
     document.getElementById('topicProject').value = topic ? topic.project : '';
     fillTopicSelect('topicPriority', '—', PRIORITY_OPTIONS.map(value => ({ value, label: value })), topic ? topic.priority : '');
-    fillTopicSelect('topicStatus', 'Under discussion', TOPIC_STATUSES.slice(1).map(value => ({ value, label: value })), topic && topic.status !== 'Under discussion' ? topic.status : '');
+    const statusSelect = document.getElementById('topicStatus');
+    statusSelect.replaceChildren(...TOPIC_STATUSES.map(value => new Option(value, value)));
+    statusSelect.value = topic ? topic.status : config.defaultTopicStatus;
     populateActionOwnerOptions(document.getElementById('topicOwner'), topic ? topic.actionOwner : '');
     document.getElementById('topicReview').value = topic ? topic.lastReview : localDateIso();
     document.getElementById('topicEdd').value = topic ? topic.edd : '';
@@ -2179,18 +2402,26 @@
 
   document.getElementById('ticketsTab').addEventListener('click', () => setTrackerView(false));
   document.getElementById('topicsTab').addEventListener('click', () => setTrackerView(true));
+  document.getElementById('configTab').addEventListener('click', () => setTrackerView('config'));
   function setTrackerView(topics) {
-    document.body.dataset.view = topics ? 'discussion' : 'jira';
-    document.getElementById('ticketsView').classList.toggle('hidden', topics);
-    document.getElementById('topicsView').classList.toggle('hidden', !topics);
-    document.querySelectorAll('.jira-only, #hideDoneBtn, #headerStats').forEach(element => element.classList.toggle('hidden', topics));
-    document.querySelectorAll('.discussion-only').forEach(element => element.classList.toggle('hidden', !topics));
-    ['ticketsTab', 'topicsTab'].forEach((id, index) => {
-      const active = Boolean(index) === topics;
+    const settings = topics === 'config';
+    const discussion = topics === true;
+    document.body.dataset.view = settings ? 'config' : discussion ? 'discussion' : 'jira';
+    document.getElementById('ticketsView').classList.toggle('hidden', settings || discussion);
+    document.getElementById('topicsView').classList.toggle('hidden', !discussion);
+    document.getElementById('configView').classList.toggle('hidden', !settings);
+    document.querySelectorAll('.jira-only, #hideDoneBtn, #headerStats').forEach(element => element.classList.toggle('hidden', settings || discussion));
+    document.querySelectorAll('.discussion-only').forEach(element => element.classList.toggle('hidden', !discussion));
+    document.getElementById('resetFiltersBtn').classList.toggle('hidden', settings);
+    document.getElementById('reapplyFiltersBtn').classList.toggle('hidden', settings);
+    document.querySelector('#managementTools > [aria-label="View"]').classList.toggle('hidden', settings);
+    ['ticketsTab', 'topicsTab', 'configTab'].forEach((id, index) => {
+      const active = index === (settings ? 2 : discussion ? 1 : 0);
       document.getElementById(id).classList.toggle('btn-primary', active);
       document.getElementById(id).setAttribute('aria-pressed', String(active));
     });
-    if (topics) renderTopics();
+    if (settings) renderConfig();
+    else if (discussion) renderTopics();
     else resizeTableTextareas();
   }
   ['topicSearch', 'topicStatusFilter', 'topicPriorityFilter', 'topicOwnerFilter', 'topicProjectFilter'].forEach(id => {
@@ -2214,7 +2445,7 @@
     const topic = {
       ...(existing || {}), id, title, project,
       priority: document.getElementById('topicPriority').value,
-      status: document.getElementById('topicStatus').value || 'Under discussion',
+      status: document.getElementById('topicStatus').value,
       actionOwner: document.getElementById('topicOwner').value,
       lastReview: document.getElementById('topicReview').value,
       edd: document.getElementById('topicEdd').value,
@@ -2245,8 +2476,8 @@
       showToast('Ticket ' + prefix + '-' + num + ' already exists');
       return;
     }
-    tickets.push({ prefix, num, desc: topic.title, type: prefix === 'OBF' ? 'e-form' : '', priority: topic.priority,
-      status: 'Not Start', foDashboard: false, lastReview: topic.lastReview, edd: topic.edd,
+    tickets.push({ prefix, num, desc: topic.title, type: prefix === 'OBF' && TYPE_OPTIONS.includes('e-form') ? 'e-form' : '', priority: topic.priority,
+      status: config.defaultTicketStatus, foDashboard: false, lastReview: topic.lastReview, edd: topic.edd,
       actionOwner: topic.actionOwner, remarks: topic.remarks, discussionTopic: { ...topic } });
     discussionTopics = discussionTopics.filter(item => item.id !== topic.id);
     saveData();
@@ -2353,7 +2584,7 @@
   }
 
   function renderStats() {
-    const counts = {};
+    const counts = Object.create(null);
     tickets.forEach(t => {
       const s = normalizeStatus(t.status);
       counts[s] = (counts[s] || 0) + 1;
@@ -2513,6 +2744,11 @@
   }
 
   function refreshFilterResults() {
+    statusFilter = statusFilter.filter(value => STATUS_OPTIONS.includes(value));
+    typeFilter = typeFilter.filter(value => value === '__none__' || TYPE_OPTIONS.includes(value));
+    priorityFilter = priorityFilter.filter(value => value === '__none__' || PRIORITY_OPTIONS.includes(value));
+    actionOwnerFilter = actionOwnerFilter.filter(value => value === 'none' ||
+      collectActionOwners(actionOwners, tickets).some(owner => value === 'owner:' + owner.toLowerCase()));
     filterResults = null;
     if (hasActiveFilter()) {
       filterResults = new Map(tickets.map(ticket => [ticketId(ticket), matchesFilter(ticket)]));
@@ -2520,9 +2756,8 @@
   }
 
   function getPrioritySortValue(p) {
-    if (!p) return 999;
-    const num = parseInt(p.substring(1), 10);
-    return isNaN(num) ? 999 : num;
+    const option = config.priorities.find(item => item.value === p);
+    return option ? option.rank : Number.MAX_SAFE_INTEGER;
   }
 
   function isTemporaryTicket(ticket) {
@@ -3156,7 +3391,7 @@
   }
 
   function exportJSON() {
-    const data = { exportedAt: new Date().toISOString(), version: 6, tickets, actionOwners, discussionTopics, topicDrafts };
+    const data = { exportedAt: new Date().toISOString(), version: 7, tickets, actionOwners, discussionTopics, topicDrafts, config };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -3169,7 +3404,7 @@
     showToast('JSON backup downloaded');
   }
 
-  function normalizeImportedTicket(source) {
+  function normalizeImportedTicket(source, options = config, legacy = true) {
     if (!source || typeof source !== 'object' || Array.isArray(source)) {
       throw new Error('Ticket row must be an object');
     }
@@ -3186,7 +3421,7 @@
       ticket.manualOrder = source.manualOrder;
     }
     if (source.discussionTopic !== undefined) {
-      ticket.discussionTopic = normalizeTopics([source.discussionTopic])[0];
+      ticket.discussionTopic = normalizeTopics([source.discussionTopic], options)[0];
     }
     ['desc', 'priority', 'type', 'status', 'lastReview', 'remarks', 'foDashboard', 'edd', 'actionOwner'].forEach(field => {
       if (!Object.prototype.hasOwnProperty.call(source, field)) return;
@@ -3194,18 +3429,18 @@
       if (field === 'foDashboard') {
         ticket.foDashboard = normalizeFoDashboard(value);
       } else if (field === 'status') {
-        ticket.status = normalizeStatus(value);
+        ticket.status = normalizeStatus(value, options, legacy);
       } else if (field === 'edd') {
         ticket.edd = normalizeEdd(value);
       } else {
         if (typeof value !== 'string') throw new Error(field + ' must be text');
-        if (field === 'type' && value && !TYPE_OPTIONS.includes(value)) {
+        if (field === 'type' && value && !options.ticketTypes.includes(value)) {
           throw new Error('Unsupported type: ' + value);
         }
         if (field === 'lastReview' && value && reviewAge(value) === null) {
           throw new Error('Invalid Last review date: use YYYY-MM-DD or leave blank');
         }
-        if (field === 'priority' && value && !PRIORITY_OPTIONS.includes(value)) {
+        if (field === 'priority' && value && !options.priorities.some(item => item.value === value)) {
           throw new Error('Unsupported priority: ' + value);
         }
         ticket[field] = field === 'actionOwner' ? value.trim() : value;
@@ -3260,17 +3495,20 @@
     try {
       const data = JSON.parse(text);
       if (!data || !Array.isArray(data.tickets)) throw new Error('No tickets array found');
+      if (data.version !== undefined && (!Number.isInteger(data.version) || data.version < 1 || data.version > 7)) throw new Error('Unsupported JSON backup version');
+      const hasConfig = data.config !== undefined || data.version === 7 || (data.version === 5 && data.savedAt !== undefined);
+      const nextConfig = hasConfig ? normalizeConfig(data.config) : config;
       if (data.actionOwners !== undefined && (!Array.isArray(data.actionOwners) || !data.actionOwners.every(owner => typeof owner === 'string'))) {
         throw new Error('Invalid action owner list');
       }
       const importedTickets = data.tickets.map((ticket, index) => {
         try {
-          return normalizeImportedTicket(ticket);
+          return normalizeImportedTicket(ticket, nextConfig, !hasConfig);
         } catch (error) {
           throw new Error('Ticket ' + (index + 1) + ': ' + error.message);
         }
       });
-      const importedTopics = normalizeTopics(data.discussionTopics === undefined ? [] : data.discussionTopics);
+      const importedTopics = normalizeTopics(data.discussionTopics === undefined ? [] : data.discussionTopics, nextConfig);
       const existingTopics = new Map(discussionTopics.map(topic => [topic.id, topic]));
       const convertedIds = new Set([...tickets, ...importedTickets]
         .filter(ticket => ticket.discussionTopic).map(ticket => ticket.discussionTopic.id));
@@ -3300,11 +3538,24 @@
         if (existing && existing.value !== draft.value) throw new Error('Discussion draft conflicts with an existing draft');
       }
       const newDrafts = importedDrafts.filter(draft => !topicDrafts.some(item => item.topicId === draft.topicId && item.field === draft.field));
+      const mergedTickets = new Map(tickets.map(ticket => [ticketId(ticket), ticket]));
+      importedTickets.forEach(ticket => mergedTickets.set(ticketId(ticket), { ...mergedTickets.get(ticketId(ticket)), ...ticket }));
+      const nextOwners = collectActionOwners(actionOwners.concat(data.actionOwners || []),
+        [...mergedTickets.values(), ...allTopics([...mergedTickets.values()], mergedTopics)]);
+      if (hasConfig) validateReferences(nextConfig, validateOwners(data.actionOwners), importedTickets, importedTopics);
+      validateReferences(nextConfig, nextOwners, [...mergedTickets.values()], mergedTopics);
+      const configChanged = JSON.stringify(nextConfig) !== JSON.stringify(config);
+      const ownersChanged = JSON.stringify(nextOwners) !== JSON.stringify(actionOwners);
+      if (configChanged && !confirm('Replace shared config with this backup’s config? Existing records have been checked for compatibility.')) return false;
+      applyConfig(nextConfig);
+      actionOwners = nextOwners;
       discussionTopics = mergedTopics;
       topicDrafts = topicDrafts.concat(newDrafts);
       mergeImportedTickets(importedTickets, data.actionOwners || [], data.actionOwners === undefined);
-      if (orderChanged || newDrafts.length) saveData();
+      if (orderChanged || newDrafts.length || hasConfig || ownersChanged) saveData();
+      refreshFilterResults();
       renderTopics(true);
+      renderConfig();
       return true;
     } catch (error) {
       console.error('JSON import failed:', error);
@@ -3575,9 +3826,9 @@
     openModal('addModal', 'newTicketId');
     document.getElementById('newTicketId').value = prefixFilter.length === 1 ? prefixFilter[0] + '-' : '';
     document.getElementById('newDesc').value = '';
-    document.getElementById('newType').value = prefixFilter.length === 1 && prefixFilter[0] === 'OBF' ? 'e-form' : '';
+    document.getElementById('newType').value = prefixFilter.length === 1 && prefixFilter[0] === 'OBF' && TYPE_OPTIONS.includes('e-form') ? 'e-form' : '';
     document.getElementById('newPriority').value = '';
-    document.getElementById('newStatus').value = 'Not Start';
+    document.getElementById('newStatus').value = config.defaultTicketStatus;
     document.getElementById('newFoDashboard').checked = false;
     document.getElementById('newDate').value = localDateIso();
     document.getElementById('newEdd').value = '';
@@ -3693,7 +3944,8 @@
     }
     if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
       e.preventDefault();
-      document.getElementById('search').focus();
+      document.getElementById(document.body.dataset.view === 'config' ? 'configName' :
+        document.body.dataset.view === 'discussion' ? 'topicSearch' : 'search').focus();
     }
   });
 
@@ -3704,8 +3956,9 @@
     const savedSync = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
     if (savedSync && typeof savedSync.tickets === 'string') {
       const previous = JSON.parse(savedSync.tickets);
-      syncedTickets = Array.isArray(previous) ? syncContent(previous, collectActionOwners([], previous), []) :
-        syncContent(previous.tickets, previous.actionOwners, normalizeTopics(previous.discussionTopics || []));
+      const previousConfig = previous.config === undefined ? DEFAULT_CONFIG : normalizeConfig(previous.config);
+      syncedTickets = Array.isArray(previous) ? syncContent(previous, collectActionOwners([], previous), [], DEFAULT_CONFIG) :
+        syncContent(previous.tickets, previous.actionOwners, normalizeTopics(previous.discussionTopics || [], previousConfig), previousConfig);
       if (typeof savedSync.lastSyncedAt === 'string' && Number.isFinite(Date.parse(savedSync.lastSyncedAt))) lastGithubSyncAt = savedSync.lastSyncedAt;
     }
     const localJiraBase = localStorage.getItem(JIRA_URL_KEY);

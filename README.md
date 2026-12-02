@@ -37,9 +37,59 @@ GitHub saves an additional recovery copy in browser storage, downloadable with
 **Download local recovery**; cancelling keeps the current data. Browser storage
 can be cleared, so keep JSON backups as well.
 
-Choose an Action owner from the list managed under **Tools & settings → View → Action owners**.
-Removing a name does not change existing tickets. The list is included in sync
-and JSON backups.
+## Configuration
+
+Open the **Config** tab to manage **Ticket Status**, **Ticket Type**, **Priority**,
+**Discussion topic Status** and **Action owners**. Add options, edit a row and
+select **Save**, or remove unused values. Changes apply to filters, inline
+editors, new/edit forms and topic conversion.
+
+Ticket statuses have an explicit **Done** flag, used by **Show done**, and a
+color. Ticket and discussion statuses each have a **Default status** for new
+records; conversion uses the default ticket status. New labels have no implied
+meaning: a new status named "Closed" is not automatically done or converted
+to "Completed". Existing legacy aliases still migrate when old data is loaded.
+
+Priorities have a color and **Sort rank** (lower first). Equal ranks use ticket
+number as the tie-breaker; P2 and P2 Inno retain their original equal rank.
+Manual ticket order still takes precedence. Types and owners have no special
+status or priority semantics. Unassigned owner, type and priority remain
+available without adding blank options.
+
+Renaming or removing a value referenced by a ticket, topic or converted topic
+history is blocked. Reassign live records first. Converted history is preserved
+and continues to protect its values while its ticket exists. Choose another
+default before removing a default status. Duplicate labels are rejected
+case-insensitively; `none` and `__none__` are reserved filter values for status,
+type and priority lists.
+
+Config uses the existing private `tickets.json` sync workflow, not
+`settings.json`. Action owners remain in the shared top-level `actionOwners`
+list; other lists and their semantics are in `config`. Config-only edits are
+backed up and auto-synced just like ticket edits. A conflicting GitHub revision
+stops writes; loading GitHub updates keeps the local config in the downloadable
+recovery copy.
+
+Shared config uses **snapshot version 5** and **JSON backup version 7**.
+Refresh old tabs and offline HTML copies before using the feature. Older
+trackers reject the new snapshots; do not import new backups into old trackers,
+whose JSON importers may not understand config.
+
+Snapshot versions 1–4 load the original defaults and preserve legacy owner
+references, including converted history. Old JSON imports use the current
+config and reject unsupported values without changing data. New JSON imports
+validate their config and all resulting record references before applying
+anything, and ask before replacing a different config. Owners merge with the
+existing list to preserve local records. Invalid or missing config in a new
+format is an error, never a request to reset to defaults. A malformed browser
+recovery copy is preserved and blocks config edits until repaired or explicitly
+reset from GitHub.
+
+JSON backups and local recovery include all lists, colors, defaults, Done flags,
+priority ranks, and ticket/topic order. The public HTML contains only empty
+initial data and default options; private values are never embedded in it.
+
+## Discussion topics
 
 **Discussion topics** are stored with tickets and included in GitHub sync,
 browser recovery and JSON backups. Choose the Discussion tab and **Add topic**
@@ -91,7 +141,7 @@ tickets without an order retain any existing order. Equal imported order values
 use priority/number as a tie-breaker. Markdown exports and copied filtered IDs
 follow the displayed order, but markdown/CSV imports do not carry manual order.
 
-Manual order uses snapshot version 4 and JSON backup version 6. Snapshot versions
+Manual order was introduced in snapshot version 4 and JSON backup version 6. Snapshot versions
 1–3 and older backups remain readable. Refresh older tabs and update offline HTML
 copies before loading ordered data: older trackers reject version 4 snapshots,
 and older JSON importers do not preserve manual order.
@@ -101,8 +151,8 @@ cached in the browser for offline use. The tracker can also save a browser-only
 override. The URL is not published with the interface. HTML file autosave is
 disabled; use GitHub sync and JSON backups to save changes.
 
-Completed, KIV and Cancelled tickets are hidden by default; use **Show done**
-to reveal them. The Action owner filter supports multiple owners and unassigned
+Completed, KIV and Cancelled are the default Done statuses; use **Show done**
+to reveal tickets marked done by the shared config. The Action owner filter supports multiple owners and unassigned
 tickets. When filters are active, ticket membership stays fixed during edits.
 Change, reset, or re-apply filters to recalculate it.
 
@@ -119,3 +169,7 @@ The app remains a standalone `index.html`; no build is required. With Node.js
 20 or newer, run `npm ci`, `npx playwright install chromium`, then `npm test`.
 The browser tests use synthetic tickets and intercept all network requests,
 including GitHub reads and writes; no private repository data or token is needed.
+They cover configuration CRUD and reference guards, defaults and Done behavior,
+priority ranking, cross-device sync and conflicts, backup/import/recovery,
+legacy formats, malformed config rejection, desktop/mobile layouts, and ticket
+and topic reordering.
