@@ -654,9 +654,10 @@
     </div>
   </details>
   </div>
-  <div class="toolbar-group" role="group" aria-label="Ticket data">
-  <span class="toolbar-label">Ticket data</span>
-  <button class="btn btn-primary" id="addTicketBtn">+ Add ticket</button>
+  <div class="toolbar-group" role="group" aria-label="Data">
+  <span class="toolbar-label">Data</span>
+  <button class="btn btn-primary jira-only" id="addTicketBtn">+ Add ticket</button>
+  <button class="btn btn-primary discussion-only hidden" id="addTopic">+ Add topic</button>
   <button class="btn" id="copyFilteredIdsBtn">Copy filtered IDs</button>
   <button class="btn" id="exportBtn">Export markdown</button>
   <button class="btn" id="exportFilteredBtn">Export filtered markdown</button>
@@ -738,7 +739,6 @@
     <select class="select" id="topicPriorityFilter" aria-label="Discussion priority filter"></select>
     <select class="select" id="topicOwnerFilter" aria-label="Discussion action owner filter"></select>
     <select class="select" id="topicProjectFilter" aria-label="Discussion Jira Project filter"></select>
-    <button class="btn btn-primary" id="addTopic">+ Add topic</button>
   </div>
   <div class="filter-summary"><strong id="topicCount">0</strong> topics</div>
   <div class="table-wrap">
@@ -2043,6 +2043,7 @@
     document.getElementById('ticketsView').classList.toggle('hidden', topics);
     document.getElementById('topicsView').classList.toggle('hidden', !topics);
     document.querySelectorAll('.jira-only, #hideDoneBtn, #headerStats').forEach(element => element.classList.toggle('hidden', topics));
+    document.querySelectorAll('.discussion-only').forEach(element => element.classList.toggle('hidden', !topics));
     ['ticketsTab', 'topicsTab'].forEach((id, index) => {
       const active = Boolean(index) === topics;
       document.getElementById(id).classList.toggle('btn-primary', active);
@@ -2083,10 +2084,14 @@
     }
     try { normalizeTopics([topic]); } catch (error) { showToast(error.message); return; }
     if (existing) discussionTopics = discussionTopics.map(item => item.id === id ? topic : item);
-    else discussionTopics.push(topic);
+    else {
+      discussionTopics.push(topic);
+      if (topicFilterResults) topicFilterResults.add(topic.id);
+    }
     saveData();
     closeModal(document.getElementById('topicModal'));
     renderTopics();
+    if (!existing && topicFilterResults) showToast('Topic added. Re-apply filters to update the results.');
   });
   document.getElementById('cancelConvert').addEventListener('click', () => closeModal(document.getElementById('convertModal')));
   document.getElementById('confirmConvert').addEventListener('click', () => {

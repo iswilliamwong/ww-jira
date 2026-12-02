@@ -39,7 +39,9 @@ Removing a name does not change existing tickets. The list is included in sync
 and JSON backups.
 
 **Discussion topics** are stored with tickets and included in GitHub sync,
-browser recovery and JSON backups. Edit fields directly in the table, using the
+browser recovery and JSON backups. Choose the Discussion tab and **Add topic**
+to create a topic without a Jira ticket ID. A new topic stays visible until
+filters are changed or re-applied. Edit fields directly in the table, using the
 date picker for EDD; invalid drafts remain in browser recovery and JSON backups
 and must be fixed before syncing. Convert a topic by entering its Jira ticket
 ID from its Actions menu; its title, priority, owner, dates and remarks carry
