@@ -96,6 +96,120 @@ async function addOption(page, value) {
 }
 const configRow = (page, value) => page.locator('.config-row[data-option="' + value + '"]');
 
+test.describe('FO dashboard quick filter', () => {
+  const filters = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)).filters, viewKey);
+  const fixtures = () => [
+    ticket(1, { foDashboard: true, desc: 'Matching dashboard ticket' }),
+    ticket(2, { desc: 'Matching non-dashboard ticket' }),
+    ticket(3, { foDashboard: true, desc: 'Other dashboard ticket' }),
+    ticket(4, { foDashboard: undefined, desc: 'Matching legacy ticket' }),
+    ticket(5, { foDashboard: true, desc: 'Matching completed ticket', status: 'Completed' }),
+  ];
+
+  test('checking shows Y only; unchecking clears only FO and preserves other filters and order', async ({ page }) => {
+    const { errors } = await boot(page, fixtures());
+    const quick = page.getByRole('checkbox', { name: 'FO Dashboard', exact: true });
+    await page.locator('#search').fill('Matching');
+    expect(await ids(page)).toEqual(['TEST-1', 'TEST-2', 'TEST-4']);
+    await expect.poll(() => filters(page)).toMatchObject({ searchTerm: 'Matching' });
+    const before = await filters(page);
+    await quick.check();
+    expect(await ids(page)).toEqual(['TEST-1']);
+    await expect(page.locator('#foDashboardFilter')).toHaveValue('yes');
+    await expect.poll(() => filters(page)).toEqual({ ...before, foDashboardFilter: 'yes' });
+    await quick.uncheck();
+    expect(await ids(page)).toEqual(['TEST-1', 'TEST-2', 'TEST-4']);
+    await expect(page.locator('#foDashboardFilter')).toHaveValue('');
+    await expect.poll(() => filters(page)).toEqual(before);
+    await page.locator('#search').fill('');
+    await quick.check();
+    expect(await ids(page)).toEqual(['TEST-1', 'TEST-3']);
+    await quick.uncheck();
+    expect(await ids(page)).toEqual(['TEST-1', 'TEST-2', 'TEST-3', 'TEST-4']);
+    expect(errors).toEqual([]);
+  });
+
+  test('existing All/Yes/No selection and restored state synchronize both controls', async ({ page }) => {
+    const { errors } = await boot(page, fixtures());
+    const quick = page.locator('#foDashboardQuickFilter');
+    const select = page.locator('#foDashboardFilter');
+    for (const [value, expectedIds] of [
+      ['yes', ['TEST-1', 'TEST-3']],
+      ['no', ['TEST-2', 'TEST-4']],
+      ['', ['TEST-1', 'TEST-2', 'TEST-3', 'TEST-4']],
+    ]) {
+      await page.locator('#moreFilters summary').first().click();
+      await select.selectOption(value);
+      await expect.poll(() => filters(page)).toMatchObject({ foDashboardFilter: value });
+      for (const restore of [false, true]) {
+        if (restore) await page.reload();
+        await expect(select).toHaveValue(value);
+        await expect(quick).toHaveJSProperty('checked', value === 'yes');
+        await expect(quick).toHaveJSProperty('indeterminate', value === 'no');
+        expect(await ids(page)).toEqual(expectedIds);
+      }
+    }
+    await page.locator('#moreFilters summary').first().click();
+    await select.selectOption('no');
+    await quick.focus();
+    await page.keyboard.press('Space');
+    await expect(quick).toBeChecked();
+    await expect(quick).toHaveJSProperty('indeterminate', false);
+    await expect(select).toHaveValue('yes');
+    expect(await ids(page)).toEqual(['TEST-1', 'TEST-3']);
+    await page.keyboard.press('Space');
+    await expect(select).toHaveValue('');
+    expect(await ids(page)).toEqual(['TEST-1', 'TEST-2', 'TEST-3', 'TEST-4']);
+    await expect.poll(() => filters(page)).toMatchObject({ foDashboardFilter: '' });
+    await page.reload();
+    await expect(quick).not.toBeChecked();
+    await expect(select).toHaveValue('');
+    expect(errors).toEqual([]);
+  });
+
+  test('reset clears checked and mixed states, including after reload', async ({ page }) => {
+    await boot(page, fixtures());
+    for (const value of ['yes', 'no']) {
+      await page.locator('#moreFilters').evaluate(element => { element.open = true; });
+      await page.locator('#foDashboardFilter').selectOption(value);
+      await page.locator('#resetFiltersBtn').click();
+      await expect.poll(() => filters(page)).toMatchObject({ foDashboardFilter: '', hideDone: false });
+      for (const restore of [false, true]) {
+        if (restore) await page.reload();
+        await expect(page.locator('#foDashboardQuickFilter')).not.toBeChecked();
+        await expect(page.locator('#foDashboardQuickFilter')).toHaveJSProperty('indeterminate', false);
+        await expect(page.locator('#foDashboardFilter')).toHaveValue('');
+        expect(await ids(page)).toEqual(['TEST-1', 'TEST-2', 'TEST-3', 'TEST-4', 'TEST-5']);
+      }
+    }
+  });
+
+  for (const width of [1400, 390]) {
+    test(width + 'px placement outside More filters with keyboard access', async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      await boot(page, fixtures());
+      const quick = page.getByRole('checkbox', { name: 'FO Dashboard', exact: true });
+      await expect(page.locator('#moreFilters')).not.toHaveAttribute('open');
+      await expect(quick).toBeVisible();
+      expect(await quick.evaluate(input => input.closest('#moreFilters'))).toBeNull();
+      const label = await quick.locator('..').boundingBox();
+      const more = await page.locator('#moreFilters').boundingBox();
+      expect(label.x).toBeGreaterThanOrEqual(0);
+      expect(label.x + label.width).toBeLessThanOrEqual(width);
+      expect(label.height).toBeGreaterThanOrEqual(44);
+      expect(label.y + label.height).toBeLessThanOrEqual(more.y);
+      await quick.focus();
+      await page.keyboard.press('Space');
+      await expect(quick).toBeFocused();
+      expect(await ids(page)).toEqual(['TEST-1', 'TEST-3']);
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: testInfo.outputPath('fo-filter-' + colorScheme + '.png') });
+      }
+    });
+  }
+});
+
 test.describe('shared configuration', () => {
   test('distinct view manages all lists and propagates defaults, forms, filters and conversion', async ({ page }) => {
     const { errors } = await boot(page, [ticket(1)], { state: { discussionTopics: [topic('a')] } });
