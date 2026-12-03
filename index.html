@@ -24,6 +24,12 @@
     --status-purple: #7540b0;
     --status-teal: #00796b;
     --status-green: #18763c;
+    --topic-blue: #245db0;
+    --topic-purple: #7540b0;
+    --topic-teal: #00796b;
+    --topic-green: #18763c;
+    --topic-orange: #ad4b00;
+    --topic-pink: #af3068;
     --radius: 8px;
     --radius-sm: 6px;
     --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -49,6 +55,12 @@
       --status-purple: #c6a0f6;
       --status-teal: #64d8cb;
       --status-green: #74d99b;
+      --topic-blue: #84beff;
+      --topic-purple: #c6a0f6;
+      --topic-teal: #64d8cb;
+      --topic-green: #74d99b;
+      --topic-orange: #ffab70;
+      --topic-pink: #f59abc;
     }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -628,12 +640,41 @@
   #topicsTable [data-topic-field="title"] { min-width: 140px; }
   .topic-title { min-width: 140px; }
   .topic-title textarea { width: 100%; }
+  [data-topic-color="blue"] { --topic-color: var(--topic-blue); }
+  [data-topic-color="purple"] { --topic-color: var(--topic-purple); }
+  [data-topic-color="teal"] { --topic-color: var(--topic-teal); }
+  [data-topic-color="green"] { --topic-color: var(--topic-green); }
+  [data-topic-color="orange"] { --topic-color: var(--topic-orange); }
+  [data-topic-color="pink"] { --topic-color: var(--topic-pink); }
+  .topic-title .long-text[data-topic-color] {
+    border-inline-start: 1px solid var(--topic-color);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--topic-color) 10%, var(--bg));
+  }
+  .topic-title .long-text[data-topic-color] textarea { color: var(--text-primary); }
   #topicsTable [data-topic-field="project"] { width: 80px; }
   #topicsTable [data-topic-field="remarks"] { min-width: 160px; }
   #topicsTable [data-topic-field="lastReview"] { width: 110px; }
   #topicsTable [data-topic-field="edd"], #ticketsView .date-input { width: 135px; }
   .topic-actions summary { cursor: pointer; color: var(--view-accent); font-size: 13px; white-space: nowrap; }
   .topic-actions .btn { display: block; margin-top: 4px; white-space: nowrap; }
+  .topic-actions summary:focus-visible { outline: 2px solid var(--view-accent); outline-offset: 2px; }
+  .topic-color-menu { margin-top: 8px; }
+  .topic-color-menu label {
+    display: flex; align-items: center; gap: 8px;
+    min-height: 32px; padding: 4px; font-size: 13px; white-space: nowrap; cursor: pointer;
+  }
+  .topic-color-menu label:hover { background: var(--surface); }
+  .topic-color-menu input { accent-color: var(--view-accent); width: 16px; height: 16px; }
+  .topic-color-menu input:focus-visible { outline: 2px solid var(--view-accent); outline-offset: 2px; }
+  .topic-color-swatch {
+    width: 12px; height: 12px; flex: 0 0 12px; border-radius: 50%;
+    background: var(--topic-color, var(--bg));
+    border: 1px solid var(--topic-color, var(--text-secondary));
+  }
+  @media (pointer: coarse), (max-width: 700px) {
+    .topic-color-menu label, .topic-color-menu > summary { min-height: 44px; }
+  }
   #topicsTable .review-recent { color: var(--status-green); }
   #topicsTable .review-aging { color: var(--status-amber); }
   #topicsTable .review-old { color: var(--danger); }
@@ -1130,6 +1171,7 @@
 
   let DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
   let TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
+  const TOPIC_COLORS = { blue: 'Blue', purple: 'Purple', teal: 'Teal', green: 'Green', orange: 'Orange', pink: 'Pink' };
   const CONFIG_COLORS = {
     Neutral: 'var(--status-neutral)', Blue: 'var(--accent)', Amber: 'var(--status-amber)',
     Orange: 'var(--status-orange)', Purple: 'var(--status-purple)', Teal: 'var(--status-teal)',
@@ -1225,6 +1267,10 @@
           (topic.lastReview && reviewAge(topic.lastReview) === null) ||
           (topic.edd && reviewAge(topic.edd) === null)) {
         throw new Error('Invalid discussion topic');
+      }
+      if (Object.prototype.hasOwnProperty.call(topic, 'color') &&
+          (typeof topic.color !== 'string' || !Object.prototype.hasOwnProperty.call(TOPIC_COLORS, topic.color))) {
+        throw new Error('Invalid topic color: choose Blue, Purple, Teal, Green, Orange, Pink, or remove the color field');
       }
       ids.add(topic.id);
       return { ...topic, priority: topic.priority || '' };
@@ -2400,6 +2446,18 @@
     ], project);
   }
 
+  function applyTopicColor(title, topic) {
+    const description = 'Topic color: ' + (TOPIC_COLORS[topic.color] || 'No color');
+    title.querySelector('textarea').setAttribute('aria-description', description);
+    if (topic.color) {
+      title.dataset.topicColor = topic.color;
+      title.title = description;
+    } else {
+      delete title.dataset.topicColor;
+      title.removeAttribute('title');
+    }
+  }
+
   function renderTopics(refresh = false) {
     clearOrderDrag();
     const restored = savedTopicFilters;
@@ -2473,6 +2531,7 @@
         control.addEventListener('change', () => updateTopicField(topic.id, control, true));
         const content = control instanceof HTMLTextAreaElement ? wrapLongText(control, 'topic:' + topic.id + ':' + field) : control;
         if (field === 'title') {
+          applyTopicColor(content, topic);
           const title = document.createElement('div');
           title.className = 'topic-title';
           title.append(content, createOrderControls({
@@ -2518,6 +2577,46 @@
         button.addEventListener('click', () => { actionMenu.open = false; action(); });
         actionMenu.appendChild(button);
       });
+      const colorMenu = document.createElement('details');
+      colorMenu.className = 'topic-color-menu';
+      const colorSummary = document.createElement('summary');
+      colorSummary.textContent = 'Color';
+      colorMenu.appendChild(colorSummary);
+      const palette = document.createElement('div');
+      palette.setAttribute('role', 'radiogroup');
+      palette.setAttribute('aria-label', 'Topic color');
+      [['', 'No color'], ...Object.entries(TOPIC_COLORS)].forEach(([value, name]) => {
+        const label = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'topic-color-' + topic.id;
+        radio.value = value;
+        radio.checked = (topic.color || '') === value;
+        radio.addEventListener('change', () => {
+          if (!radio.checked || (topic.color || '') === value) return;
+          if (value) topic.color = value;
+          else delete topic.color;
+          applyTopicColor(row.querySelector('.topic-title .long-text'), topic);
+          resizeTableTextarea(row.querySelector('[data-topic-field="title"]'));
+          saveData();
+        });
+        const swatch = document.createElement('span');
+        swatch.className = 'topic-color-swatch';
+        if (value) swatch.dataset.topicColor = value;
+        swatch.setAttribute('aria-hidden', 'true');
+        label.append(radio, swatch, document.createTextNode(name));
+        palette.appendChild(label);
+      });
+      colorMenu.appendChild(palette);
+      colorMenu.addEventListener('toggle', resizeTableTextareas);
+      colorMenu.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        colorMenu.open = false;
+        colorSummary.focus();
+      });
+      actionMenu.appendChild(colorMenu);
       actions.appendChild(actionMenu);
       row.appendChild(actions);
       return row;

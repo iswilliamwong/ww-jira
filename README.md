@@ -147,6 +147,26 @@ keyboard. Escape cancels a drag. When filters are active, only visible topics
 exchange positions and hidden topics keep their slots. New topics appear last;
 editing, deleting or converting a topic keeps the remaining order.
 
+Choose **Actions → Color** for a topic marker: Blue, Purple, Teal, Green, Orange,
+Pink, or **No color**. Only the title area is tinted, in both light and dark
+themes; color is independent of Status, Priority, Last review and topic order.
+The named radio choices work with Tab, arrow keys and Space; Escape closes the
+palette. The title's accessible description and hover text identify its color.
+
+Topic color is an optional `color` field containing a lowercase palette name.
+**No color** removes that field, and topics without it remain neutral. Invalid
+color values are rejected before loading or importing data. Color follows the
+topic through browser recovery, GitHub sync/conflict recovery and JSON backups,
+and is retained in the original topic history when converted to a ticket.
+Importing the same topic ID with different content (including color) still
+reports a conflict rather than silently replacing it.
+
+Snapshot version **5** and JSON backup version **7** are unchanged: the preceding
+config-aware tracker preserves extra topic fields on load, edits, sync, backup
+and conversion, even though it does not display the marker. Older pre-config
+trackers remain subject to the version restrictions above. Refresh existing tabs
+and offline HTML copies to see and edit colors.
+
 The topic order is included in browser recovery, GitHub sync and JSON backups.
 When importing a JSON backup, its topics are restored in their saved relative
 order; topics absent from the backup keep their existing slots. The existing
@@ -225,6 +245,9 @@ legacy formats, malformed config rejection, desktop/mobile layouts, and ticket
 and topic reordering, bounded long-text editors, and batched layout on tab switches.
 Config reorder checks cover drag, keyboard and touch controls, in-use values,
 unsaved edits, option order propagation, and owner order import/sync/recovery.
+Topic color checks cover assignment/reset, keyboard selection, both themes'
+contrast and desktop/mobile layouts, legacy field preservation, malformed data,
+reload, backup/import, conversion history, autosync and conflict recovery.
 Sync checks cover both direction buttons, equivalent content, local/remote edits,
 three-second automatic uploads, conflicts and stale-SHA races, in-flight edits,
 offline/check failures, connection/disconnection, confirmation cancellation,
