@@ -21,7 +21,7 @@ const snapshot = (tickets, fields = {}) => ({
 });
 
 async function boot(page, tickets, options = {}) {
-  const remote = { state: snapshot(tickets), sha: 'fixture-sha', writes: [], ...options.remote };
+  const remote = { state: snapshot(tickets), sha: 'fixture-sha', writes: [], reads: 0, ...options.remote };
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
@@ -41,11 +41,16 @@ async function boot(page, tickets, options = {}) {
         if (request.method() === 'PUT') {
           const body = request.postDataJSON();
           remote.writes.push(body);
+          if (remote.beforeWrite) await remote.beforeWrite();
+          if (body.sha !== remote.sha) return route.fulfill({ status: 409, json: { message: 'Stale fixture SHA' } });
           if (remote.failWrite) return route.fulfill({ status: 500, json: { message: 'Fixture failure' } });
           remote.state = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
           remote.sha = 'fixture-saved-' + remote.writes.length;
           return route.fulfill({ json: { content: { sha: remote.sha } } });
         }
+        remote.reads++;
+        if (remote.beforeRead) await remote.beforeRead();
+        if (remote.failRead) return route.fulfill({ status: 503, json: { message: 'Fixture unavailable' } });
         return route.fulfill({ json: {
           sha: remote.sha, encoding: 'base64',
           content: Buffer.from(JSON.stringify(remote.state)).toString('base64'),
@@ -85,6 +90,16 @@ async function connect(page) {
   await expect(page.locator('#githubConnection')).toHaveText('Connected');
 }
 
+async function githubOptions(page) {
+  await page.locator('#githubOptions').evaluate(element => { element.open = true; });
+}
+
+async function checkGithub(page) {
+  await githubOptions(page);
+  await page.locator('#checkGithubUpdates').click();
+  await expect(page.locator('#checkGithubUpdates')).toBeEnabled();
+}
+
 async function configPage(page, key = 'ticketStatuses') {
   await page.locator('#configTab').click();
   await page.locator('[data-config-list="' + key + '"]').click();
@@ -95,6 +110,404 @@ async function addOption(page, value) {
   await expect(page.locator('#configError')).toBeEmpty();
 }
 const configRow = (page, value) => page.locator('.config-row[data-option="' + value + '"]');
+
+test.describe('two-direction GitHub sync', () => {
+  const upload = page => page.locator('#syncGithub');
+  const download = page => page.locator('#loadGithubUpdates');
+  const status = page => page.locator('#githubSyncState');
+  const edit = async (page, text) => {
+    const input = row(page, 'TEST-1').locator('[data-field="remarks"]');
+    await input.fill(text);
+    await input.blur();
+  };
+  const backups = page => page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.includes('_conflict_backup_')).map(key => JSON.parse(localStorage.getItem(key))));
+
+  test.beforeEach(async ({ page }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
+  });
+
+  test('equal content stays dim despite timestamp, SHA and object-key changes; no redundant write', async ({ page }) => {
+    const { remote, errors } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await expect(upload(page)).toBeDisabled();
+    await expect(download(page)).toBeDisabled();
+    remote.state.savedAt = '2026-06-01T13:00:00Z';
+    remote.state.tickets[0] = Object.fromEntries(Object.entries(remote.state.tickets[0]).reverse());
+    remote.sha = 'metadata-only';
+    await checkGithub(page);
+    await expect(status(page)).toHaveText('Synced');
+    await expect(upload(page)).toBeDisabled();
+    await expect(download(page)).toBeDisabled();
+    await edit(page, 'Same edit on both devices');
+    remote.state.tickets[0].remarks = 'Same edit on both devices';
+    remote.sha = 'matching-edit';
+    await upload(page).click();
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(0);
+    await edit(page, 'Local-only edit');
+    await upload(page).click();
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes[0].sha).toBe('matching-edit');
+    expect(errors).toEqual([]);
+  });
+
+  test('local edits enable both directions; auto-upload waits three seconds after the last edit', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'First edit');
+    await expect(upload(page)).toBeEnabled();
+    await expect(download(page)).toBeEnabled();
+    await page.clock.runFor(2000);
+    expect(remote.writes).toHaveLength(0);
+    await edit(page, 'Latest edit');
+    remote.sha = 'same-content-new-sha';
+    remote.state.savedAt = '2026-06-01T12:00:02Z';
+    await page.clock.runFor(2999);
+    expect(remote.writes).toHaveLength(0);
+    await page.clock.runFor(1);
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    expect(remote.writes[0].sha).toBe('same-content-new-sha');
+    expect(remote.state.tickets[0].remarks).toBe('Latest edit');
+    await expect(upload(page)).toBeDisabled();
+    await expect(download(page)).toBeDisabled();
+  });
+
+  test('download warns for local-only edits, cancellation keeps connection, acceptance preserves recovery', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Keep in recovery');
+    const before = await saved(page);
+    page.removeAllListeners('dialog');
+    const warnings = [];
+    page.on('dialog', dialog => { warnings.push(dialog.message()); return dialog.dismiss(); });
+    await download(page).click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Local changes kept');
+    expect(await saved(page)).toEqual(before);
+    await expect(page.locator('#githubConnection')).toHaveText('Connected');
+    await page.clock.runFor(4000);
+    expect(remote.writes).toHaveLength(0);
+    expect(warnings[0]).toContain('unsynced changes');
+    page.removeAllListeners('dialog');
+    page.on('dialog', dialog => dialog.accept());
+    await download(page).click();
+    await expect(status(page)).toHaveText('Synced');
+    expect((await backups(page))[0].tickets[0].remarks).toBe('Keep in recovery');
+    await githubOptions(page);
+    const filePromise = page.waitForEvent('download');
+    await page.locator('#exportConflictBackup').click();
+    const recovery = JSON.parse(fs.readFileSync(await (await filePromise).path(), 'utf8'));
+    expect(recovery.tickets).toEqual(before.tickets);
+    remote.state.tickets[0].remarks = 'Next remote edit';
+    remote.sha = 'next-remote';
+    await checkGithub(page);
+    await download(page).click();
+    await expect(status(page)).toHaveText('Synced');
+    expect((await backups(page))[0].tickets).toEqual(before.tickets);
+    expect(remote.writes).toHaveLength(0);
+  });
+
+  test('remote-only edits are detected while visible and on return; download rechecks, upload stays protected', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    const reads = remote.reads;
+    remote.state.tickets[0].remarks = 'Remote edit';
+    remote.sha = 'remote-only';
+    await page.clock.runFor(59999);
+    expect(remote.reads).toBe(reads);
+    await page.clock.runFor(1);
+    await expect(status(page)).toHaveText('New remote version');
+    await expect(download(page)).toBeEnabled();
+    await expect(upload(page)).toBeDisabled();
+    remote.state.tickets[0].remarks = 'Newer before download';
+    remote.sha = 'newer-remote';
+    await download(page).click();
+    await expect(status(page)).toHaveText('Synced');
+    expect((await saved(page)).tickets[0].remarks).toBe('Newer before download');
+    remote.state.tickets[0].remarks = 'Changed while away';
+    remote.sha = 'changed-while-away';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(status(page)).toHaveText('New remote version');
+    expect(remote.writes).toHaveLength(0);
+    expect(await backups(page)).toEqual([]);
+  });
+
+  test('automatic upload detects simultaneous edits without writing; download cancellation is non-destructive', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Browser edit');
+    remote.state.tickets[0].remarks = 'Independent remote edit';
+    remote.sha = 'both-changed';
+    await page.clock.runFor(3000);
+    await expect(status(page)).toHaveText('Conflict');
+    await expect(upload(page)).toBeDisabled();
+    await expect(download(page)).toBeEnabled();
+    page.removeAllListeners('dialog');
+    page.on('dialog', dialog => dialog.dismiss());
+    await download(page).click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Local changes kept');
+    await page.clock.runFor(60000);
+    expect((await saved(page)).tickets[0].remarks).toBe('Browser edit');
+    expect(remote.state.tickets[0].remarks).toBe('Independent remote edit');
+    expect(remote.writes).toHaveLength(0);
+    expect(await backups(page)).toEqual([]);
+  });
+
+  test('checking, failed checks and offline states never claim a confirmed match; retry recovers', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    let release;
+    remote.beforeRead = () => new Promise(resolve => { release = resolve; });
+    await githubOptions(page);
+    await page.locator('#checkGithubUpdates').click();
+    await expect(status(page)).toHaveText('Checking');
+    await expect(upload(page)).toBeDisabled();
+    await expect(download(page)).toBeDisabled();
+    await expect.poll(() => !!release).toBe(true);
+    remote.failRead = true;
+    release();
+    await expect(status(page)).toHaveText('Not checked');
+    await expect(page.locator('#githubStatusDetail')).toContainText('Could not check');
+    await edit(page, 'Offline edit');
+    await page.clock.runFor(4000);
+    expect(remote.writes).toHaveLength(0);
+    await expect(upload(page)).toBeDisabled();
+    remote.beforeRead = null;
+    remote.failRead = false;
+    await page.context().setOffline(true);
+    await expect(status(page)).toContainText('Offline');
+    await expect(download(page)).toBeDisabled();
+    await page.context().setOffline(false);
+    await expect(status(page)).toHaveText('Unsynced');
+    await expect(upload(page)).toBeEnabled();
+    await upload(page).click();
+    await expect(status(page)).toHaveText('Synced');
+  });
+
+  test('stale SHA between GET and PUT is rejected and must be checked before recovery', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Local before race');
+    remote.beforeWrite = () => {
+      remote.sha = 'race-winner';
+      remote.state.tickets[0].remarks = 'Remote race winner';
+    };
+    await upload(page).click();
+    await expect(status(page)).toContainText('Not checked');
+    await expect(page.locator('#githubStatusDetail')).toContainText('HTTP 409');
+    await expect(upload(page)).toBeDisabled();
+    await expect(download(page)).toBeDisabled();
+    expect((await saved(page)).tickets[0].remarks).toBe('Local before race');
+    expect(remote.state.tickets[0].remarks).toBe('Remote race winner');
+    await checkGithub(page);
+    await expect(status(page)).toHaveText('Conflict');
+    await expect(download(page)).toBeEnabled();
+    await page.clock.runFor(4000);
+    expect(remote.writes).toHaveLength(1);
+  });
+
+  test('edits during an upload are kept locally and uploaded in the next idle cycle', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Sent edit');
+    let release;
+    remote.beforeWrite = () => new Promise(resolve => { release = resolve; });
+    await upload(page).click();
+    await expect.poll(() => !!release).toBe(true);
+    await expect(status(page)).toHaveText('Syncing');
+    await expect(download(page)).toBeDisabled();
+    await edit(page, 'Edited while uploading');
+    remote.beforeWrite = null;
+    release();
+    await expect(status(page)).toHaveText('Unsynced');
+    expect((await saved(page)).tickets[0].remarks).toBe('Edited while uploading');
+    expect(remote.state.tickets[0].remarks).toBe('Sent edit');
+    await page.clock.runFor(3000);
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.state.tickets[0].remarks).toBe('Edited while uploading');
+  });
+
+  test('invalid drafts block both directions and remain recoverable', async ({ page }) => {
+    const state = snapshot([ticket(1)], { discussionTopics: [topic('a')] });
+    const { remote } = await boot(page, state.tickets, { github: true, state, remote: { state } });
+    await connect(page);
+    await page.locator('#topicsTab').click();
+    await topicRow(page, 'a').locator('[data-topic-field="title"]').fill('');
+    await expect(upload(page)).toBeDisabled();
+    await expect(download(page)).toBeDisabled();
+    await expect(status(page)).toContainText('Error');
+    await expect(page.locator('#githubStatusDetail')).toContainText('Fix invalid discussion fields');
+    await page.clock.runFor(4000);
+    expect((await saved(page)).topicDrafts).toEqual([{ topicId: 'a', field: 'title', value: '' }]);
+    expect(remote.writes).toHaveLength(0);
+    await topicRow(page, 'a').locator('[data-topic-field="title"]').fill('Repaired');
+    await expect(upload(page)).toBeEnabled();
+    await expect(download(page)).toBeEnabled();
+  });
+
+  test('failed download or recovery write cannot replace local data or disconnect', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Protected local data');
+    const before = await saved(page);
+    remote.failRead = true;
+    await download(page).click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Could not download');
+    await expect(page.locator('#githubConnection')).toHaveText('Connected');
+    expect(await saved(page)).toEqual(before);
+    remote.failRead = false;
+    await checkGithub(page);
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.includes('_conflict_backup_')) throw new Error('Fixture quota exceeded');
+        return set.call(this, key, value);
+      };
+    });
+    await download(page).click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Fixture quota exceeded');
+    expect(await saved(page)).toEqual(before);
+    expect(await backups(page)).toEqual([]);
+    expect(remote.writes).toHaveLength(0);
+  });
+
+  test('connection remains reachable without a token; remembering and disconnecting keep browser data', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await page.locator('#managementTools').evaluate(element => { element.open = true; });
+    await page.locator('#githubPanel').evaluate(element => { element.open = true; });
+    await expect(page.locator('#githubToken')).toBeVisible();
+    await page.locator('#connectGithub').click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Enter a GitHub token');
+    await page.locator('#rememberGithub').check();
+    await connect(page);
+    await expect(page.locator('#githubOptions')).not.toHaveAttribute('open');
+    await expect(page.locator('#githubToken')).toBeHidden();
+    const tokenKey = 'jiraTrackerData_v3_2_github_token_v1_/';
+    expect(await page.evaluate(key => localStorage.getItem(key), tokenKey)).toBe('fixture-token-not-real');
+    await page.reload();
+    await expect(page.locator('#githubConnection')).toHaveText('Connected');
+    await page.locator('#managementTools').evaluate(element => { element.open = true; });
+    await page.locator('#githubPanel').evaluate(element => { element.open = true; });
+    await expect(status(page)).toHaveText('Synced');
+    await edit(page, 'Keep after disconnect');
+    await githubOptions(page);
+    await page.locator('#disconnectGithub').click();
+    await expect(page.locator('#githubConnection')).toHaveText('Disconnected');
+    await expect(page.locator('#githubToken')).toBeVisible();
+    await expect(page.locator('#githubDirections')).toBeHidden();
+    expect(await page.evaluate(key => localStorage.getItem(key), tokenKey)).toBeNull();
+    await page.clock.runFor(4000);
+    expect((await saved(page)).tickets[0].remarks).toBe('Keep after disconnect');
+    expect(remote.writes).toHaveLength(0);
+  });
+
+  test('initial connection failure and cancelled replacement keep local data without uploading', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true, remote: { failRead: true } });
+    await page.locator('#managementTools').evaluate(element => { element.open = true; });
+    await page.locator('#githubPanel').evaluate(element => { element.open = true; });
+    await page.locator('#githubToken').fill('fixture-token-not-real');
+    await page.locator('#connectGithub').click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Could not connect');
+    await expect(page.locator('#githubConnection')).toHaveText('Disconnected');
+    remote.failRead = false;
+    remote.state = snapshot([ticket(2)]);
+    const before = await saved(page);
+    page.removeAllListeners('dialog');
+    page.on('dialog', dialog => dialog.dismiss());
+    await page.locator('#githubToken').fill('fixture-token-not-real');
+    await page.locator('#connectGithub').click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Local changes kept');
+    await expect(page.locator('#githubConnection')).toHaveText('Disconnected');
+    expect(await saved(page)).toEqual(before);
+    await page.clock.runFor(4000);
+    expect(remote.writes).toHaveLength(0);
+  });
+
+  test('failed browser snapshot replacement rolls back storage and leaves rendered local data intact', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Recoverable local edit');
+    const before = await saved(page);
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      let failed = false;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === 'jiraTrackerData_v3_2' && !failed) {
+          failed = true;
+          throw new Error('Fixture snapshot failure');
+        }
+        return set.call(this, key, value);
+      };
+    });
+    await download(page).click();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Previous browser data was restored');
+    expect(await saved(page)).toEqual(before);
+    await expect(row(page, 'TEST-1').locator('[data-field="remarks"]')).toHaveValue('Recoverable local edit');
+    expect((await backups(page))[0].tickets).toEqual(before.tickets);
+    await expect(status(page)).toContainText('Not checked');
+    expect(remote.writes).toHaveLength(0);
+  });
+
+  test('advanced reset confirms deletion, cancellation retains recovery, acceptance preserves view and token', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Backup to retain');
+    await download(page).click();
+    await expect(status(page)).toHaveText('Synced');
+    const before = await backups(page);
+    await githubOptions(page);
+    await page.locator('#rememberGithub').check();
+    const view = await page.evaluate(key => localStorage.getItem(key), viewKey);
+    page.removeAllListeners('dialog');
+    const warnings = [];
+    page.on('dialog', dialog => { warnings.push(dialog.message()); return dialog.dismiss(); });
+    await page.locator('#resetBrowserData').click();
+    await expect(page.locator('#resetBrowserData')).toBeEnabled();
+    expect(await backups(page)).toEqual(before);
+    expect(warnings[0]).toContain('permanently deleted');
+    remote.state.tickets[0].remarks = 'Latest reset data';
+    remote.sha = 'reset-data';
+    page.removeAllListeners('dialog');
+    page.on('dialog', dialog => dialog.accept());
+    await page.locator('#resetBrowserData').click();
+    await expect(status(page)).toHaveText('Synced');
+    expect(await backups(page)).toEqual([]);
+    expect((await saved(page)).tickets[0].remarks).toBe('Latest reset data');
+    expect(await page.evaluate(key => localStorage.getItem(key), viewKey)).toBe(view);
+    expect(await page.evaluate(() => localStorage.getItem('jiraTrackerData_v3_2_github_token_v1_/'))).toBe('fixture-token-not-real');
+    expect(remote.writes).toHaveLength(0);
+  });
+
+  for (const width of [1400, 390]) {
+    test(width + 'px connected layout exposes just two direction buttons and keyboard-accessible options', async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      await boot(page, [ticket(1)], { github: true });
+      await connect(page);
+      await expect(page.locator('#githubPanel button:visible')).toHaveText(['GitHub → browser', 'Browser → GitHub']);
+      await edit(page, 'Enable directions');
+      for (const control of [download(page), upload(page)]) {
+        const rect = await control.boundingBox();
+        expect(rect.x).toBeGreaterThanOrEqual(0);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+        expect(rect.height).toBeGreaterThanOrEqual(44);
+      }
+      const summary = page.locator('#githubOptions > summary');
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#disconnectGithub')).toBeVisible();
+      await expect(page.locator('#resetBrowserData')).toBeVisible();
+      await summary.press('Enter');
+      await expect(page.locator('#resetBrowserData')).toBeHidden();
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await page.locator('#githubPanel').screenshot({ path: testInfo.outputPath('sync-' + colorScheme + '.png') });
+      }
+    });
+  }
+});
 
 test.describe('FO dashboard quick filter', () => {
   const filters = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)).filters, viewKey);
@@ -384,6 +797,7 @@ test.describe('shared configuration', () => {
     expect(remote.writes).toHaveLength(0);
     await page.locator('#loadGithubUpdates').click();
     await expect(configRow(page, 'Remote type')).toBeVisible();
+    await githubOptions(page);
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#exportConflictBackup').click();
     const backup = JSON.parse(fs.readFileSync(await (await downloadPromise).path(), 'utf8'));
@@ -850,6 +1264,7 @@ test.describe('configuration ordering', () => {
     expect(remote.writes).toHaveLength(0);
     await page.locator('#loadGithubUpdates').click();
     await expect.poll(() => configIds(page)).toEqual(remote.state.actionOwners);
+    await githubOptions(page);
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#exportConflictBackup').click();
     const recovery = JSON.parse(fs.readFileSync(await (await downloadPromise).path(), 'utf8'));
@@ -1122,6 +1537,7 @@ test('remote conflicts never write and preserve the local reordered recovery cop
   const { remote } = await boot(page, [ticket(1), ticket(2)], { github: true });
   await connect(page);
   await move(page, 'TEST-2', 'up').click();
+  remote.state.tickets[0].remarks = 'Independent remote edit';
   remote.sha = 'changed-on-another-device';
   await page.locator('#syncGithub').click();
   await expect(page.locator('#githubStatusDetail')).toContainText('Nothing was overwritten');
@@ -1146,6 +1562,7 @@ test('failed sync shows error, pauses automatic writes and retries without losin
   await expect(page.locator('#githubStatusDetail')).toContainText('Sync failed; automatic sync paused');
   expect((await saved(page)).tickets.map(t => t.manualOrder)).toEqual([1, 0]);
   remote.failWrite = false;
+  await checkGithub(page);
   await page.locator('#syncGithub').click();
   await expect(page.locator('#githubSyncState')).toHaveText('Synced');
   expect(remote.state.tickets.map(t => t.manualOrder)).toEqual([1, 0]);
@@ -1156,6 +1573,7 @@ test('reset from GitHub retains shared order in recovery', async ({ page }) => {
   await connect(page);
   remote.state = snapshot([ticket(1, { manualOrder: 1 }), ticket(2, { manualOrder: 0 })], { version: 4 });
   remote.sha = 'updated-order';
+  await githubOptions(page);
   await page.locator('#resetBrowserData').click();
   await expect(page.locator('#githubSyncState')).toHaveText('Synced');
   expect(await ids(page)).toEqual(['TEST-2', 'TEST-1']);
@@ -1360,6 +1778,7 @@ test.describe('discussion topic order', () => {
     await connect(page);
     await page.locator('#topicsTab').click();
     await topicMove(page, 'b', 'up').click();
+    remote.state.tickets = [ticket(1)];
     remote.sha = 'updated-on-another-device';
     await page.locator('#syncGithub').click();
     await expect(page.locator('#githubStatusDetail')).toContainText('Nothing was overwritten');
@@ -1367,6 +1786,7 @@ test.describe('discussion topic order', () => {
     await page.locator('#loadGithubUpdates').click();
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
     expect(await topicIds(page)).toEqual(['a', 'b']);
+    await githubOptions(page);
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#exportConflictBackup').click();
     const download = await downloadPromise;

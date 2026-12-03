@@ -8,30 +8,53 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
 1. In GitHub settings, create a fine-grained personal access token restricted to
    `ww-jira-data` with **Contents: Read and write** permission.
 2. Open **Tools & settings → GitHub sync** (or **Connect to GitHub** in the empty
-   state), enter the token and select **Connect & load**. By default
+   state), expand **Connection & recovery**, enter the token and select
+   **Connect & load**. By default
    the token is held in the current tab only. To reconnect automatically, select
    **Remember token on this browser** before connecting. The token is stored
    unencrypted in browser storage and can be read by scripts on this origin;
    use this option only on a trusted device. **Disconnect** removes it.
 3. While connected, edits are backed up in the browser and automatically synced
-   to GitHub after three seconds of inactivity. **Sync to GitHub** saves sooner.
+   to GitHub after three seconds of inactivity. **Browser → GitHub** saves sooner.
    Use **Backup JSON** for a separate backup.
 
-The tracker shows connection and sync status and the last successful sync time.
-**Synced** means the browser matches its last sync, not necessarily the current
-remote version. **Check for updates** checks the GitHub file version; the
-tracker also checks when you return to its tab.
-If GitHub has a newer version, **Load GitHub updates** loads it. Unsynced local
-changes require confirmation and are kept in a downloadable recovery copy.
+While connected, the sync panel shows just two direction buttons:
+
+| Compared content | GitHub → browser | Browser → GitHub |
+| --- | --- | --- |
+| Same | Dimmed | Dimmed |
+| Only browser changed | Download, with confirmation and recovery copy | Upload now (also automatic after three seconds) |
+| GitHub changed, or both changed independently | Download; unsynced browser edits require confirmation and recovery copy | Disabled to protect GitHub changes |
+| Checking, offline, unknown, or invalid discussion drafts | Disabled; see status | Disabled; see status |
+
+The comparison includes tickets, discussions, owners, config and shared order,
+not just timestamps or file SHA. Equivalent content with a new SHA does not
+create a false conflict or an unnecessary upload. Uploads still use the latest
+safe SHA and stop if GitHub changes between checking and writing.
+
+The tracker shows connection/sync status and the last confirmed matching time.
+**Synced** means content matched at the latest successful comparison, not a
+guarantee that another device cannot change GitHub afterward. The tracker checks
+when opening the sync panel, returning to its tab, reconnecting to the internet,
+and once per minute while the tab is visible. Both direction actions fetch again
+before acting. No background check replaces browser data.
+
+**Connection & recovery** keeps token preferences, **Check for updates**,
+**Disconnect**, **Download local recovery**, and the destructive reset out of the
+main button row. After an unknown/failed check, use **Check for updates** to retry.
+Invalid discussion drafts must be fixed first. Ordinary **GitHub → browser**
+never deletes existing recovery copies. Cancelling a replacement keeps browser
+data and an existing connection, and pauses automatic uploads until you choose
+an available upload or download action.
 
 **Reset browser data & reload** fetches GitHub data before replacing this
 tracker's browser data. It requires confirmation and removes local recovery
 copies, so use **Backup JSON** first if you need to keep local changes. It does
 not change the GitHub file, saved token, or view preferences.
 
-If sync fails, automatic sync pauses and the error is shown; retry manually or
-reconnect. If GitHub data changed since loading, sync stops without overwriting
-it. Export local changes, reconnect to load the latest version, then import and
+If sync fails, automatic sync pauses and the error is shown; check for updates
+before retrying or reconnect. If GitHub content changed since loading, sync stops
+without overwriting it. Export local changes, download the latest version, then import and
 review your backup before syncing. When local and remote data differ, choosing
 GitHub saves an additional recovery copy in browser storage, downloadable with
 **Download local recovery**; cancelling keeps the current data. Browser storage
@@ -202,6 +225,11 @@ legacy formats, malformed config rejection, desktop/mobile layouts, and ticket
 and topic reordering, bounded long-text editors, and batched layout on tab switches.
 Config reorder checks cover drag, keyboard and touch controls, in-use values,
 unsaved edits, option order propagation, and owner order import/sync/recovery.
+Sync checks cover both direction buttons, equivalent content, local/remote edits,
+three-second automatic uploads, conflicts and stale-SHA races, in-flight edits,
+offline/check failures, connection/disconnection, confirmation cancellation,
+invalid drafts, recovery downloads, storage rollback, and desktop/mobile layouts
+in light and dark modes.
 
 The opt-in Jira switch benchmark uses 50, 100 and 200 synthetic tickets across
 five projects, with 80% containing 20-line descriptions and remarks (2,260
