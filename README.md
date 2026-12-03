@@ -44,6 +44,14 @@ Open the **Config** tab to manage **Ticket Status**, **Ticket Type**, **Priority
 select **Save**, or remove unused values. Changes apply to filters, inline
 editors, new/edit forms and topic conversion.
 
+Drag a row's grip above or below another option in the same list to reorder it.
+Alternatively, focus the grip and press Arrow Up / Arrow Down, or use the
+up/down buttons on touch screens. Escape cancels a drag. In-use options can be
+reordered without renaming them. Moving a row saves its position immediately
+but keeps unsaved row edits in the form until you select **Save**.
+All five lists use their configured order throughout Jira and Discussion;
+special All/unassigned choices keep their fixed positions.
+
 Ticket statuses have an explicit **Done** flag, used by **Show done**, and a
 color. Ticket and discussion statuses each have a **Default status** for new
 records; conversion uses the default ticket status. New labels have no implied
@@ -55,6 +63,8 @@ number as the tie-breaker; P2 and P2 Inno retain their original equal rank.
 Manual ticket order still takes precedence. Types and owners have no special
 status or priority semantics. Unassigned owner, type and priority remain
 available without adding blank options.
+Reordering Priority options changes only the option menus, not their **Sort
+rank**, automatic ticket priority sorting, or manual ticket/topic order.
 
 Renaming or removing a value referenced by a ticket, topic or converted topic
 history is blocked. Reassign live records first. Converted history is preserved
@@ -79,8 +89,10 @@ Snapshot versions 1–4 load the original defaults and preserve legacy owner
 references, including converted history. Old JSON imports use the current
 config and reject unsupported values without changing data. New JSON imports
 validate their config and all resulting record references before applying
-anything, and ask before replacing a different config. Owners merge with the
-existing list to preserve local records. Invalid or missing config in a new
+anything, and ask before replacing a different config or owner list order.
+New-format backups restore owners in backup order, followed by local-only owners
+in their existing order, to preserve local records. Legacy imports keep the
+current owner order and append missing owners. Invalid or missing config in a new
 format is an error, never a request to reset to defaults. A malformed browser
 recovery copy is preserved and blocks config edits until repaired or explicitly
 reset from GitHub.
@@ -88,6 +100,9 @@ reset from GitHub.
 JSON backups and local recovery include all lists, colors, defaults, Done flags,
 priority ranks, and ticket/topic order. The public HTML contains only empty
 initial data and default options; private values are never embedded in it.
+Option order uses the existing list arrays, including top-level `actionOwners`;
+no new snapshot or backup version is required. Reload, sync, conflict recovery
+and JSON backups preserve it.
 
 ## Discussion topics
 
@@ -185,6 +200,8 @@ They cover configuration CRUD and reference guards, defaults and Done behavior,
 priority ranking, cross-device sync and conflicts, backup/import/recovery,
 legacy formats, malformed config rejection, desktop/mobile layouts, and ticket
 and topic reordering, bounded long-text editors, and batched layout on tab switches.
+Config reorder checks cover drag, keyboard and touch controls, in-use values,
+unsaved edits, option order propagation, and owner order import/sync/recovery.
 
 The opt-in Jira switch benchmark uses 50, 100 and 200 synthetic tickets across
 five projects, with 80% containing 20-line descriptions and remarks (2,260

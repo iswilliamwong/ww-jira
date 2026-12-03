@@ -593,6 +593,357 @@ test.describe('shared configuration', () => {
   });
 });
 
+test.describe('configuration ordering', () => {
+  const keys = ['ticketStatuses', 'ticketTypes', 'priorities', 'topicStatuses', 'actionOwners'];
+  const fixtures = () => snapshot([
+    ticket(1, { type: 'Java', actionOwner: 'Zed', manualOrder: 1 }),
+    ticket(2, { priority: 'P1', manualOrder: 0,
+      discussionTopic: topic('archived', { status: 'Closed', actionOwner: 'Moe' }) }),
+    ticket(3, { prefix: 'AUTO', priority: 'P2' }),
+    ticket(4, { prefix: 'AUTO', priority: 'P1' }),
+  ], {
+    version: 5, actionOwners: ['Zed', 'Ada', 'Moe'],
+    discussionTopics: [topic('a', { actionOwner: 'Zed', priority: 'P2' }), topic('b')],
+    config: {
+      ticketStatuses: [
+        { value: 'Not Start', color: 'var(--status-neutral)', done: false },
+        { value: 'Dev', color: 'var(--accent)', done: false },
+        { value: 'Completed', color: 'var(--status-green)', done: true },
+      ],
+      ticketTypes: ['Java', 'FMS', 'e-form'],
+      priorities: [
+        { value: 'P2', color: 'var(--warning)', rank: 2 },
+        { value: 'P1', color: 'var(--danger)', rank: 1 },
+        { value: 'P2 Inno', color: 'var(--warning)', rank: 2 },
+      ],
+      topicStatuses: [
+        { value: 'Under discussion', color: 'var(--status-neutral)' },
+        { value: 'Ready for Jira', color: 'var(--status-green)' },
+        { value: 'Closed', color: 'var(--status-neutral)' },
+      ],
+      defaultTicketStatus: 'Not Start', defaultTopicStatus: 'Under discussion',
+    },
+  });
+  const list = (state, key) => key === 'actionOwners' ? state.actionOwners : state.config[key];
+  const values = items => items.map(item => typeof item === 'string' ? item : item.value);
+  const configIds = page => page.locator('#configRows > form').evaluateAll(rows => rows.map(row => row.dataset.option));
+  const control = (page, value, action) => configRow(page, value).locator('[data-order-action="' + action + '"]');
+  const selectValues = (page, selector) => page.locator(selector + ' option').evaluateAll(options => options.map(option => option.value));
+  const filterValues = (page, id) => page.locator('#' + id + ' input').evaluateAll(inputs => inputs.map(input => input.value));
+
+  for (const key of keys) {
+    test(key + ' native drag before/after and keyboard reorder preserve semantics and references', async ({ page }) => {
+      const state = fixtures();
+      const { errors } = await boot(page, state.tickets, { state });
+      const ticketOrder = await ids(page);
+      await configPage(page, key);
+      const original = values(list(state, key));
+      const [first, second, last] = original;
+      const rect = await configRow(page, last).boundingBox();
+      await control(page, first, 'drag').dragTo(configRow(page, last),
+        { targetPosition: { x: 10, y: rect.height - 4 } });
+      expect(await configIds(page)).toEqual([second, last, first]);
+      await control(page, first, 'drag').dragTo(configRow(page, second), { targetPosition: { x: 10, y: 4 } });
+      expect(await configIds(page)).toEqual(original);
+      await control(page, first, 'drag').focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(control(page, first, 'drag')).toBeFocused();
+      expect(await configIds(page)).toEqual([second, first, last]);
+      const reordered = await saved(page);
+      expect(list(reordered, key)).toEqual([list(state, key)[1], list(state, key)[0], list(state, key)[2]]);
+      for (const other of keys.filter(item => item !== key)) expect(list(reordered, other)).toEqual(list(state, other));
+      expect(reordered.tickets).toEqual(state.tickets);
+      expect(reordered.discussionTopics).toEqual(state.discussionTopics);
+      expect(reordered.config.defaultTicketStatus).toBe(state.config.defaultTicketStatus);
+      expect(reordered.config.defaultTopicStatus).toBe(state.config.defaultTopicStatus);
+      await expect(control(page, second, 'up')).toBeDisabled();
+      await expect(control(page, last, 'down')).toBeDisabled();
+      await configRow(page, first).getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect(page.locator('#configError')).toContainText('in use');
+      await configRow(page, first).getByLabel('Name', { exact: true }).fill('Renamed');
+      await configRow(page, first).getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.locator('#configError')).toContainText('in use');
+      expect(await saved(page)).toEqual(reordered);
+      await page.reload();
+      expect(await ids(page)).toEqual(ticketOrder);
+      await configPage(page, key);
+      expect(await configIds(page)).toEqual([second, first, last]);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('draft controls survive movement and subsequent Save/Remove address the current row', async ({ page }) => {
+    const state = fixtures();
+    await boot(page, state.tickets, { state });
+    await configPage(page, 'priorities');
+    const draft = configRow(page, 'P2 Inno');
+    await draft.getByLabel('Name', { exact: true }).fill('Draft priority');
+    await draft.getByLabel('Color').selectOption({ label: 'Purple' });
+    await draft.getByLabel('Sort rank').fill('');
+    await draft.getByLabel('Name', { exact: true }).evaluate(input => input.setSelectionRange(2, 5));
+    const originalInput = await draft.getByLabel('Name', { exact: true }).elementHandle();
+    await page.locator('#configName').fill('Unsubmitted new option');
+    await control(page, 'P2', 'down').click();
+    await control(page, 'P2 Inno', 'drag').focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(control(page, 'P2 Inno', 'drag')).toBeFocused();
+    await expect(draft.getByLabel('Name', { exact: true })).toHaveValue('Draft priority');
+    await expect(draft.getByLabel('Color')).toHaveValue('var(--status-purple)');
+    await expect(draft.getByLabel('Sort rank')).toHaveValue('');
+    expect(await originalInput.evaluate(input => [input.isConnected, input.selectionStart, input.selectionEnd])).toEqual([true, 2, 5]);
+    await expect(page.locator('#configName')).toHaveValue('Unsubmitted new option');
+    expect((await saved(page)).config.priorities).toEqual([state.config.priorities[1], state.config.priorities[2], state.config.priorities[0]]);
+    await draft.getByLabel('Sort rank').fill('77');
+    await draft.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await saved(page)).config.priorities).toEqual([
+      state.config.priorities[1], { value: 'Draft priority', color: 'var(--status-purple)', rank: 77 }, state.config.priorities[0],
+    ]);
+    await control(page, 'Draft priority', 'up').click();
+    await configRow(page, 'Draft priority').getByRole('button', { name: 'Remove', exact: true }).click();
+    expect((await saved(page)).config.priorities).toEqual([state.config.priorities[1], state.config.priorities[0]]);
+
+    await configPage(page);
+    await configRow(page, 'Dev').getByLabel('Done', { exact: true }).check();
+    await control(page, 'Dev', 'up').click();
+    await expect(configRow(page, 'Dev').getByLabel('Done', { exact: true })).toBeChecked();
+    expect((await saved(page)).config.ticketStatuses[0].done).toBe(false);
+    await configRow(page, 'Dev').getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await saved(page)).config.ticketStatuses[0].done).toBe(true);
+  });
+
+  test('all consumers follow Config order, with fixed unassigned choices and unchanged record order', async ({ page }) => {
+    const state = fixtures();
+    await boot(page, state.tickets, { state });
+    const ticketOrder = await ids(page);
+    for (const key of keys) {
+      await configPage(page, key);
+      await control(page, values(list(state, key))[1], 'up').click();
+      if (key.endsWith('Statuses')) {
+        expect(await selectValues(page, '#configDefault select')).toEqual(await configIds(page));
+      }
+    }
+    const result = await saved(page);
+    const status = values(result.config.ticketStatuses);
+    const types = result.config.ticketTypes;
+    const priorities = values(result.config.priorities);
+    const topicStatuses = values(result.config.topicStatuses);
+    const owners = result.actionOwners;
+    await page.locator('#ticketsTab').click();
+    expect(await ids(page)).toEqual(ticketOrder);
+    expect(await filterValues(page, 'statusFilter')).toEqual(status);
+    expect(await filterValues(page, 'typeFilter')).toEqual([...types, '__none__']);
+    expect(await filterValues(page, 'priorityFilter')).toEqual([...priorities, '__none__']);
+    expect(await filterValues(page, 'actionOwnerFilter')).toEqual([...owners.map(name => 'owner:' + name.toLowerCase()), 'none']);
+    for (const [field, expected] of [['status', status], ['type', ['', ...types]],
+      ['priority', ['', ...priorities]], ['actionOwner', ['', ...owners]]]) {
+      expect(await selectValues(page, '#tbody tr[data-ticket="TEST-1"] [data-field="' + field + '"]')).toEqual(expected);
+    }
+    await page.locator('#addTicketBtn').click();
+    for (const [id, expected] of [['newStatus', status], ['newType', ['', ...types]],
+      ['newPriority', ['', ...priorities]], ['newActionOwner', ['', ...owners]]]) {
+      expect(await selectValues(page, '#' + id)).toEqual(expected);
+    }
+    await expect(page.locator('#newStatus')).toHaveValue('Not Start');
+    await page.locator('#cancelAdd').click();
+    await page.locator('#topicsTab').click();
+    expect(await topicIds(page)).toEqual(['a', 'b']);
+    expect(await selectValues(page, '#topicStatusFilter')).toEqual(['', ...topicStatuses]);
+    expect(await selectValues(page, '#topicPriorityFilter')).toEqual(['', 'none', ...priorities]);
+    expect(await selectValues(page, '#topicOwnerFilter')).toEqual(['', 'none', ...owners.map(name => 'owner:' + name.toLowerCase())]);
+    for (const [field, expected] of [['status', topicStatuses], ['priority', ['', ...priorities]], ['actionOwner', ['', ...owners]]]) {
+      expect(await selectValues(page, '#topicsBody tr[data-topic="a"] [data-topic-field="' + field + '"]')).toEqual(expected);
+    }
+    for (const editing of [false, true]) {
+      if (editing) {
+        await topicRow(page, 'a').locator('.topic-actions summary').click();
+        await topicRow(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
+      } else await page.locator('#addTopic').click();
+      expect(await selectValues(page, '#topicStatus')).toEqual(topicStatuses);
+      expect(await selectValues(page, '#topicPriority')).toEqual(['', ...priorities]);
+      expect(await selectValues(page, '#topicOwner')).toEqual(['', ...owners]);
+      await expect(page.locator('#topicStatus')).toHaveValue('Under discussion');
+      await page.locator('#cancelTopic').click();
+    }
+    await topicRow(page, 'a').locator('.topic-actions summary').click();
+    await topicRow(page, 'a').getByRole('button', { name: 'Convert to Jira', exact: true }).click();
+    await page.locator('#convertId').fill('TEST-9');
+    await page.locator('#confirmConvert').click();
+    expect((await saved(page)).tickets.find(item => item.num === '9')).toMatchObject({
+      status: 'Not Start', actionOwner: 'Zed', priority: 'P2',
+    });
+  });
+
+  test('Escape, list changes, foreign drags and invalid drops never reorder other lists', async ({ page }) => {
+    const state = fixtures();
+    await boot(page, state.tickets, { state });
+    await configPage(page, 'priorities');
+    const transfer = await page.evaluateHandle(() => new DataTransfer());
+    await control(page, 'P2', 'drag').dispatchEvent('dragstart', { dataTransfer: transfer });
+    await page.keyboard.press('Escape');
+    await configRow(page, 'P1').dispatchEvent('drop', { dataTransfer: transfer });
+    expect(await saved(page)).toEqual(state);
+    await control(page, 'P2', 'drag').dispatchEvent('dragstart', { dataTransfer: transfer });
+    await page.locator('[data-config-list="ticketStatuses"]').click();
+    await configRow(page, 'Dev').dispatchEvent('drop', { dataTransfer: transfer });
+    expect(await saved(page)).toEqual(state);
+    await configRow(page, 'Dev').dispatchEvent('drop', { dataTransfer: transfer });
+    await control(page, 'Dev', 'drag').dispatchEvent('dragstart', { dataTransfer: transfer });
+    await page.locator('#configRows').dispatchEvent('drop', { dataTransfer: transfer });
+    await expect(page.locator('#toast')).toContainText('same Config list');
+    expect(await saved(page)).toEqual(state);
+    await expect(page.locator('.drop-before, .drop-after, .order-dragging')).toHaveCount(0);
+  });
+
+  test('owner-only autosync shares order; backup import restores all lists and keeps local-only owners', async ({ page, browser }) => {
+    const state = fixtures();
+    const { remote, errors } = await boot(page, state.tickets, { state, github: true, remote: { state } });
+    await connect(page);
+    await configPage(page, 'actionOwners');
+    await control(page, 'Zed', 'down').click();
+    await expect.poll(() => remote.writes.length).toBe(1);
+    expect(remote.state.actionOwners).toEqual(['Ada', 'Zed', 'Moe']);
+    for (const key of keys.filter(key => key !== 'actionOwners')) {
+      await configPage(page, key);
+      await control(page, values(list(state, key))[1], 'up').click();
+    }
+    await page.locator('#syncGithub').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportJsonBtn').click();
+    const backup = JSON.parse(fs.readFileSync(await (await downloadPromise).path(), 'utf8'));
+    const secondDevice = await browser.newContext();
+    try {
+      const second = await secondDevice.newPage();
+      await boot(second, [], { github: true, remote: { state: remote.state, sha: remote.sha } });
+      await connect(second);
+      for (const key of keys) {
+        await configPage(second, key);
+        expect(await configIds(second)).toEqual(values(list(backup, key)));
+        await control(second, values(list(backup, key))[1], 'up').click();
+      }
+      await addOption(second, 'Local only');
+      await importTickets(second, backup);
+      const imported = await saved(second);
+      expect(imported.config).toEqual(backup.config);
+      expect(imported.actionOwners).toEqual([...backup.actionOwners, 'Local only']);
+      expect(imported.tickets).toEqual(backup.tickets);
+      await second.reload();
+      await configPage(second, 'actionOwners');
+      expect(await configIds(second)).toEqual(imported.actionOwners);
+      await importTickets(second, { tickets: [], actionOwners: ['Moe', 'Legacy new', 'Ada'] });
+      expect((await saved(second)).actionOwners).toEqual([...imported.actionOwners, 'Legacy new']);
+    } finally { await secondDevice.close(); }
+    expect(errors).toEqual([]);
+  });
+
+  test('owner order conflicts retain recovery and owner-only import confirmation is atomic', async ({ page }) => {
+    const state = fixtures();
+    const { remote } = await boot(page, state.tickets, { state, github: true, remote: { state } });
+    await connect(page);
+    await configPage(page, 'actionOwners');
+    await control(page, 'Zed', 'down').click();
+    const local = await saved(page);
+    remote.state = { ...state, actionOwners: ['Moe', 'Ada', 'Zed'] };
+    remote.sha = 'owner-order-conflict';
+    await page.locator('#syncGithub').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Conflict');
+    expect(remote.writes).toHaveLength(0);
+    await page.locator('#loadGithubUpdates').click();
+    await expect.poll(() => configIds(page)).toEqual(remote.state.actionOwners);
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportConflictBackup').click();
+    const recovery = JSON.parse(fs.readFileSync(await (await downloadPromise).path(), 'utf8'));
+    expect(recovery.actionOwners).toEqual(local.actionOwners);
+    const before = await saved(page);
+    page.removeAllListeners('dialog');
+    page.once('dialog', dialog => dialog.dismiss());
+    await importTickets(page, recovery);
+    expect(await saved(page)).toEqual(before);
+    page.on('dialog', dialog => dialog.accept());
+    await page.locator('#confirmImport').click();
+    expect((await saved(page)).actionOwners).toEqual(local.actionOwners);
+    await page.locator('#syncGithub').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.state.actionOwners).toEqual(local.actionOwners);
+  });
+
+  test('recovery repair guards reordering and backup failure remains visible', async ({ page }) => {
+    const state = fixtures();
+    await boot(page, state.tickets, { state });
+    await configPage(page, 'ticketTypes');
+    await page.evaluate(key => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(name, value) {
+        if (name === key) throw new DOMException('Fixture quota', 'QuotaExceededError');
+        return original.call(this, name, value);
+      };
+    }, recoveryKey);
+    await control(page, 'Java', 'down').click();
+    await expect(page.locator('#toast')).toContainText('browser backup failed');
+    await expect(page.locator('#htmlSaveStatus')).toContainText('Browser backup failed');
+    expect(await saved(page)).toEqual(state);
+    await page.reload();
+    await page.evaluate(({ key, state }) => localStorage.setItem(key, JSON.stringify({ ...state, config: null })),
+      { key: recoveryKey, state });
+    await page.reload();
+    await configPage(page, 'ticketTypes');
+    const before = await configIds(page);
+    await control(page, before[0], 'down').click();
+    await expect(page.locator('#configError')).toContainText('Repair browser recovery');
+    expect(await configIds(page)).toEqual(before);
+    expect((await saved(page)).config).toBeNull();
+  });
+
+  test('reordering retains frozen filter membership and invalid discussion drafts', async ({ page }) => {
+    const state = fixtures();
+    const { remote } = await boot(page, state.tickets, { state, github: true, remote: { state } });
+    await connect(page);
+    await page.locator('#search').fill('Fixture ticket 1');
+    await row(page, 'TEST-1').locator('[data-field="desc"]').fill('Edited ticket');
+    await page.locator('#topicsTab').click();
+    await page.locator('#topicSearch').fill('Topic a');
+    await topicRow(page, 'a').locator('[data-topic-field="title"]').fill('');
+    const drafts = (await saved(page)).topicDrafts;
+    await configPage(page, 'actionOwners');
+    await control(page, 'Zed', 'down').click();
+    expect((await saved(page)).topicDrafts).toEqual(drafts);
+    await page.locator('#ticketsTab').click();
+    expect(await ids(page)).toEqual(['TEST-1']);
+    await page.locator('#topicsTab').click();
+    expect(await topicIds(page)).toEqual(['a']);
+    await expect(topicRow(page, 'a').locator('[data-topic-field="title"]')).toHaveValue('');
+    await expect(topicRow(page, 'a').locator('[data-topic-field="title"]')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#syncGithub')).toBeDisabled();
+    await expect(page.locator('#githubStatusDetail')).toContainText('Fix invalid discussion fields');
+    expect(remote.writes).toHaveLength(0);
+  });
+
+  test.describe('touch', () => {
+    test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    test('all lists reorder using touch targets without horizontal overflow', async ({ page }, testInfo) => {
+      const state = fixtures();
+      await boot(page, state.tickets, { state });
+      for (const key of keys) {
+        await configPage(page, key);
+        const [first, second, last] = values(list(state, key));
+        const button = control(page, first, 'down');
+        const rect = await button.boundingBox();
+        expect(rect.width).toBeGreaterThanOrEqual(44);
+        expect(rect.height).toBeGreaterThanOrEqual(44);
+        await button.tap();
+        expect(await configIds(page)).toEqual([second, first, last]);
+        await expect(button).toBeFocused();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      await configPage(page, 'priorities');
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: testInfo.outputPath('config-order-mobile-' + colorScheme + '.png'), fullPage: true });
+      }
+    });
+  });
+});
+
 for (const version of [1, 2, 3]) {
   test('legacy snapshot ' + version + ' keeps priority/number order', async ({ page }, testInfo) => {
     const { errors } = await boot(page, [ticket(10), ticket(2), ticket(3, { priority: 'P1' }),

@@ -320,9 +320,11 @@
   .order-controls button:disabled { opacity: .45; cursor: default; }
   .order-controls .drag-handle { cursor: grab; }
   .order-controls .drag-handle:active { cursor: grabbing; }
-  tr.order-dragging { opacity: .5; }
+  tr.order-dragging, .config-row.order-dragging { opacity: .5; }
   tr.drop-before td { box-shadow: inset 0 2px var(--view-accent); }
   tr.drop-after td { box-shadow: inset 0 -2px var(--view-accent); }
+  .config-row.drop-before { box-shadow: inset 0 2px var(--view-accent); }
+  .config-row.drop-after { box-shadow: inset 0 -2px var(--view-accent); }
 
   .desc { color: var(--text-secondary); max-width: 340px; }
   .remarks { color: var(--text-tertiary); font-size: 13px; max-width: 280px; }
@@ -561,7 +563,8 @@
   .config-row .config-name { flex: 1 1 180px; }
   .config-row input[type="text"] { min-width: 0; width: 100%; }
   .config-row .config-check { flex-direction: row; align-items: center; padding-bottom: 10px; }
-  .config-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .config-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .config-actions .order-controls { margin: 0; }
   .config-add { display: flex; gap: 8px; margin-top: 24px; }
   .config-add input { flex: 1; min-width: 0; }
   #configError { margin-top: 12px; }
@@ -1458,7 +1461,7 @@
     });
   }
 
-  function commitConfig(next, owners = actionOwners) {
+  function commitConfig(next, owners = actionOwners, orderOnly = false) {
     try {
       if (recoveryNeedsRepair) throw new Error('Repair browser recovery data before editing config');
       const validated = normalizeConfig(next);
@@ -1467,10 +1470,11 @@
       applyConfig(validated);
       actionOwners = owners.slice();
       saveData();
-      refreshFilterResults();
+      if (!orderOnly) refreshFilterResults();
       render();
-      renderTopics(true);
-      renderConfig();
+      renderTopics(!orderOnly);
+      if (orderOnly) updateConfigOrder();
+      else renderConfig();
       saveViewState();
       showToast(browserBackupError ? 'Config changed; browser backup failed' : 'Config saved');
       return true;
@@ -1489,12 +1493,70 @@
     return [...tickets, ...topics].some(item => (item.actionOwner || '').trim().toLowerCase() === value.toLowerCase());
   }
 
+  function configValues(key) {
+    return key === 'actionOwners' ? actionOwners : config[key];
+  }
+
+  function configOptionValue(item) {
+    return typeof item === 'string' ? item : item.value;
+  }
+
+  function updateConfigOrder() {
+    const key = configList;
+    const values = configValues(key).map(configOptionValue);
+    const root = document.getElementById('configRows');
+    const rows = new Map(Array.from(root.children, row => [row.dataset.option, row]));
+    const active = document.activeElement;
+    // Move existing forms, not their inputs: unsaved edits and selections stay intact.
+    values.forEach(value => {
+      const row = rows.get(value);
+      const controls = createOrderControls({
+        id: value, label: value, scope: ' in ' + document.getElementById('configTitle').textContent,
+        visibleIds: values, kind: 'config:' + key,
+        onMove: (...args) => reorderConfigOption(key, ...args)
+      });
+      const previous = row.querySelector('.order-controls');
+      if (previous) previous.replaceWith(controls);
+      else row.querySelector('.config-actions').prepend(controls);
+      root.append(row);
+    });
+    const select = document.querySelector('#configDefault select');
+    if (select) {
+      const selected = select.value;
+      const options = new Map(Array.from(select.options, option => [option.value, option]));
+      values.forEach(value => select.append(options.get(value)));
+      select.value = selected;
+    }
+    if (active && root.contains(active)) active.focus({ preventScroll: true });
+  }
+
+  function reorderConfigOption(key, sourceId, targetId, after = false, focusAction = 'drag') {
+    const list = configValues(key);
+    const source = list.find(item => configOptionValue(item) === sourceId);
+    const target = list.find(item => configOptionValue(item) === targetId);
+    if (key !== configList || !source || !target) {
+      showToast('Cannot reorder: choose options in the same Config list.');
+      return;
+    }
+    if (source === target) return;
+    const values = list.filter(item => item !== source);
+    values.splice(values.indexOf(target) + (after ? 1 : 0), 0, source);
+    if (list.every((item, index) => item === values[index])) return;
+    const next = key === 'actionOwners' ? config : { ...config, [key]: values };
+    if (!commitConfig(next, key === 'actionOwners' ? values : actionOwners, true)) return;
+    document.getElementById('configError').textContent = '';
+    restoreOrderFocus(document.getElementById('configRows'), 'option', sourceId, focusAction);
+    showToast(sourceId + ' moved to position ' + (values.indexOf(source) + 1) + ' of ' + values.length +
+      (browserBackupError ? '; browser backup failed.' : '.'));
+  }
+
   function renderConfig() {
+    clearOrderDrag();
     const focusedRow = document.activeElement.closest('.config-row');
     const focusedIndex = focusedRow ? Array.from(document.getElementById('configRows').children).indexOf(focusedRow) : -1;
     const key = configList;
     const plain = key === 'ticketTypes' || key === 'actionOwners';
-    const list = key === 'actionOwners' ? actionOwners : config[key];
+    const list = configValues(key);
     document.getElementById('configError').textContent = '';
     document.querySelectorAll('[data-config-list]').forEach(button => {
       const active = button.dataset.configList === key;
@@ -1519,7 +1581,7 @@
       label.append(select);
       defaultRoot.append(label);
     }
-    document.getElementById('configRows').replaceChildren(...list.map((item, index) => {
+    document.getElementById('configRows').replaceChildren(...list.map(item => {
       const value = plain ? item : item.value;
       const row = document.createElement('form');
       row.className = 'config-row';
@@ -1587,7 +1649,8 @@
         }
         if (removing && !confirm('Remove "' + value + '"?')) return;
         const next = structuredClone(config);
-        const values = list.slice();
+        const values = configValues(key).slice();
+        const index = values.findIndex(item => configOptionValue(item) === value);
         if (removing) values.splice(index, 1);
         else values[index] = plain ? nextName : { value: nextName, color: color.value,
           ...(done ? { done: done.checked } : {}), ...(rank ? { rank: Number(rank.value) } : {}) };
@@ -1604,6 +1667,7 @@
       row.append(actions);
       return row;
     }));
+    updateConfigOrder();
     if (focusedIndex >= 0) {
       const rows = document.getElementById('configRows').children;
       const replacement = rows[Math.min(focusedIndex, rows.length - 1)];
@@ -2248,7 +2312,7 @@
     fillTopicSelect('topicPriorityFilter', 'All priorities', [
       { value: 'none', label: 'No priority' }, ...PRIORITY_OPTIONS.map(value => ({ value, label: value }))
     ], priority);
-    const owners = collectActionOwners(actionOwners.concat(owner.startsWith('owner:') ? [owner.slice(6)] : []), discussionTopics).sort((a, b) => a.localeCompare(b));
+    const owners = collectActionOwners(actionOwners.concat(owner.startsWith('owner:') ? [owner.slice(6)] : []), discussionTopics);
     fillTopicSelect('topicOwnerFilter', 'All action owners', [
       { value: 'none', label: 'No action owner' },
       ...owners.map(name => ({ value: 'owner:' + name.toLowerCase(), label: name }))
@@ -2504,6 +2568,7 @@
   document.getElementById('topicsTab').addEventListener('click', () => setTrackerView(true));
   document.getElementById('configTab').addEventListener('click', () => setTrackerView('config'));
   function setTrackerView(topics) {
+    clearOrderDrag();
     const settings = topics === 'config';
     const discussion = topics === true;
     document.body.dataset.view = settings ? 'config' : discussion ? 'discussion' : 'jira';
@@ -2921,7 +2986,7 @@
   }
 
   function restoreOrderFocus(body, attribute, id, action) {
-    const row = Array.from(body.querySelectorAll('tr[data-' + attribute + ']'))
+    const row = Array.from(body.querySelectorAll('[data-' + attribute + ']'))
       .find(element => element.dataset[attribute] === id);
     const button = row && row.querySelector('[data-order-action="' + action + '"]');
     (button && !button.disabled ? button : row && row.querySelector('.drag-handle'))?.focus();
@@ -2960,7 +3025,7 @@
       draggedOrder = { kind, id };
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', id);
-      handle.closest('tr').classList.add('order-dragging');
+      handle.closest('tr, .config-row').classList.add('order-dragging');
     });
     handle.addEventListener('dragend', clearOrderDrag);
     controls.appendChild(handle);
@@ -2983,7 +3048,7 @@
   function bindOrderDrop(body, { kind, attribute, findItem, canMove, onMove, invalidDrop }) {
     body.addEventListener('dragover', event => {
       if (!draggedOrder || draggedOrder.kind !== kind) return;
-      const row = event.target.closest('tr[data-' + attribute + ']');
+      const row = event.target.closest('[data-' + attribute + ']');
       const source = findItem(draggedOrder.id);
       const target = row && findItem(row.dataset[attribute]);
       body.querySelectorAll('.drop-before, .drop-after')
@@ -3007,7 +3072,7 @@
       if (!draggedOrder || draggedOrder.kind !== kind) return;
       event.preventDefault();
       const sourceId = draggedOrder.id;
-      const row = event.target.closest('tr[data-' + attribute + ']');
+      const row = event.target.closest('[data-' + attribute + ']');
       const after = row && row.classList.contains('drop-after');
       clearOrderDrag();
       if (row) onMove(sourceId, row.dataset[attribute], after);
@@ -3022,6 +3087,15 @@
   bindOrderDrop(document.getElementById('topicsBody'), {
     kind: 'topic', attribute: 'topic', findItem: id => discussionTopics.find(topic => topic.id === id),
     canMove: () => true, onMove: reorderTopic, invalidDrop: 'Drop on a visible discussion topic.'
+  });
+  document.querySelectorAll('[data-config-list]').forEach(button => {
+    const key = button.dataset.configList;
+    bindOrderDrop(document.getElementById('configRows'), {
+      kind: 'config:' + key, attribute: 'option',
+      findItem: value => key === configList && configValues(key).find(item => configOptionValue(item) === value),
+      canMove: () => true, onMove: (...args) => reorderConfigOption(key, ...args),
+      invalidDrop: 'Drop on an option in the same Config list.'
+    });
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') clearOrderDrag();
@@ -3647,13 +3721,14 @@
       const newDrafts = importedDrafts.filter(draft => !topicDrafts.some(item => item.topicId === draft.topicId && item.field === draft.field));
       const mergedTickets = new Map(tickets.map(ticket => [ticketId(ticket), ticket]));
       importedTickets.forEach(ticket => mergedTickets.set(ticketId(ticket), { ...mergedTickets.get(ticketId(ticket)), ...ticket }));
-      const nextOwners = collectActionOwners(actionOwners.concat(data.actionOwners || []),
+      const nextOwners = collectActionOwners(hasConfig ? validateOwners(data.actionOwners).concat(actionOwners) : actionOwners.concat(data.actionOwners || []),
         [...mergedTickets.values(), ...allTopics([...mergedTickets.values()], mergedTopics)]);
       if (hasConfig) validateReferences(nextConfig, validateOwners(data.actionOwners), importedTickets, importedTopics);
       validateReferences(nextConfig, nextOwners, [...mergedTickets.values()], mergedTopics);
       const configChanged = JSON.stringify(nextConfig) !== JSON.stringify(config);
       const ownersChanged = JSON.stringify(nextOwners) !== JSON.stringify(actionOwners);
-      if (configChanged && !confirm('Replace shared config with this backup’s config? Existing records have been checked for compatibility.')) return false;
+      if ((configChanged || (hasConfig && ownersChanged)) &&
+          !confirm('Replace shared config with this backup’s config? Existing records have been checked for compatibility.')) return false;
       applyConfig(nextConfig);
       actionOwners = nextOwners;
       discussionTopics = mergedTopics;
