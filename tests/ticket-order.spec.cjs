@@ -2113,6 +2113,7 @@ test.describe('discussion canvas', () => {
   });
 
   test('icons and whole-card dragging preserve text selection and child controls', async ({ page }) => {
+    await page.clock.install();
     await boot(page, [], { state: { discussionTopics: [topic('a', { title: 'Select this readable title' }), topic('b')] } });
     await canvas(page);
     const trigger = card(page, 'a').locator('.topic-color-trigger');
@@ -2125,12 +2126,18 @@ test.describe('discussion canvas', () => {
     await page.mouse.move(box.x + 10, box.y + 10);
     await page.mouse.down();
     await page.mouse.move(box.x + 80, box.y + 60, { steps: 5 });
+    await page.clock.runFor(501);
     await page.mouse.up();
     expect(await position(page, 'a')).toEqual({ ...start, x: start.x + 70, y: start.y + 50 });
     const moved = await position(page, 'a');
     await title.dblclick();
-    expect(await page.evaluate(() => window.getSelection().toString().length)).toBeGreaterThan(0);
-    await page.evaluate(() => window.getSelection().removeAllRanges());
+    await expect(page.locator('#topicModal')).not.toHaveClass(/show/);
+    await page.clock.runFor(501);
+    await title.dblclick();
+    await expect(page.locator('#topicModal')).toHaveClass(/show/);
+    await expect(page.locator('#topicTitle')).toBeFocused();
+    expect(await position(page, 'a')).toEqual(moved);
+    await page.keyboard.press('Escape');
     const nextBox = await title.boundingBox();
     await page.keyboard.down('Shift');
     await page.mouse.move(nextBox.x + 3, nextBox.y + 10);
@@ -2144,6 +2151,8 @@ test.describe('discussion canvas', () => {
     await trigger.click();
     await expect(page.locator('#topicColorPopup')).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(card(page, 'a').locator('.canvas-edit')).toHaveText('');
+    expect((await card(page, 'a').locator('.canvas-edit svg').boundingBox()).width).toBe(14);
     await card(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
     await page.locator('#topicTitle').fill('Edited without moving');
     await page.locator('#saveTopic').click();
@@ -2156,6 +2165,105 @@ test.describe('discussion canvas', () => {
     expect(Math.abs(paletteBox.y + paletteBox.height / 2 - orderBox.y - orderBox.height / 2)).toBeLessThan(1);
     await topicRow(page, 'a').locator('.topic-actions > summary').click();
     expect((await topicRow(page, 'a').locator('.topic-color-menu > summary svg').boundingBox()).width).toBe(14);
+  });
+
+  test('canvas Actions stays anchored, dismisses without swallowing input, and hands off focus', async ({ page }) => {
+    const { errors } = await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() } });
+    await canvas(page);
+    const menu = card(page, 'a').locator('.topic-actions'), trigger = menu.locator(':scope > summary');
+    const before = await trigger.boundingBox();
+    await trigger.click();
+    await expect(menu).toHaveAttribute('open', '');
+    expect(await trigger.boundingBox()).toEqual(before);
+    await trigger.click();
+    await expect(menu).not.toHaveAttribute('open');
+    await trigger.click();
+    await card(page, 'c').getByRole('checkbox').check();
+    await expect(menu).not.toHaveAttribute('open');
+    await expect(card(page, 'c').getByRole('checkbox')).toBeChecked();
+    await trigger.click();
+    const other = card(page, 'b').locator('.topic-actions');
+    await other.locator(':scope > summary').click();
+    await expect(menu).not.toHaveAttribute('open');
+    await expect(other).toHaveAttribute('open', '');
+    await page.keyboard.press('Escape');
+    await expect(other).not.toHaveAttribute('open');
+    await expect(other.locator(':scope > summary')).toBeFocused();
+    await trigger.click();
+    await page.keyboard.press('Tab');
+    await expect(menu.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#topicTitle')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await menu.locator('.topic-color-menu > summary').click();
+    await menu.getByRole('radio', { name: 'Blue', exact: true }).check();
+    await expect(menu).not.toHaveAttribute('open');
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await card(page, 'c').locator('.topic-color-trigger').click();
+    await expect(menu).not.toHaveAttribute('open');
+    await expect(page.locator('#topicColorPopup input:checked')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await trigger.click();
+    const title = card(page, 'c').locator('h3'), box = await title.boundingBox(), start = await position(page, 'c');
+    await page.mouse.move(box.x + 8, box.y + 8); await page.mouse.down();
+    await page.mouse.move(box.x + 38, box.y + 28, { steps: 4 }); await page.mouse.up();
+    expect(await position(page, 'c')).toMatchObject({ x: start.x + 30, y: start.y + 20 });
+    await expect(page.locator('.canvas-card .topic-actions[open]')).toHaveCount(0);
+    await page.locator('#canvasZoomOut').click(); await page.locator('#canvasExpand').click();
+    await trigger.click();
+    await page.keyboard.press('Escape');
+    await expect(menu).not.toHaveAttribute('open');
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('#canvasExpand')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#canvasExpand')).toHaveAttribute('aria-pressed', 'false');
+    expect(errors).toEqual([]);
+  });
+
+  test('double-click editing preserves selection and excludes child controls at zoom', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() } });
+    await canvas(page);
+    await page.locator('#canvasZoomOut').click(); await page.locator('#canvasExpand').click();
+    for (const id of ['a', 'b']) await card(page, id).getByRole('checkbox').check();
+    const before = await saved(page);
+    await card(page, 'a').locator('h3').dblclick();
+    await expect(page.locator('#topicTitle')).toHaveValue('Topic a');
+    await page.keyboard.press('Escape');
+    for (const id of ['a', 'b']) await expect(card(page, id).getByRole('checkbox')).toBeChecked();
+    for (const selector of ['.canvas-select', '.topic-color-trigger', '.topic-actions > summary', '.canvas-port']) {
+      await card(page, 'a').locator(selector).first().dispatchEvent('dblclick', { bubbles: true });
+      await expect(page.locator('#topicModal')).not.toHaveClass(/show/);
+    }
+    expect(await saved(page)).toEqual(before);
+    await card(page, 'a').locator('.canvas-edit').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#topicTitle')).toBeFocused();
+    await page.locator('#topicTitle').fill('Renamed through pencil');
+    await page.locator('#saveTopic').click();
+    expect((await saved(page)).discussionCanvas).toEqual(before.discussionCanvas);
+  });
+
+  test('touch pencil editing and Actions toggle use usable targets', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await boot(page, [], { state: { discussionTopics: [topic('a')] } }); await canvas(page);
+      await page.locator('#canvasExpand').tap();
+      const edit = card(page, 'a').locator('.canvas-edit'), menu = card(page, 'a').locator('.topic-actions');
+      const trigger = menu.locator(':scope > summary');
+      expect((await edit.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect((await trigger.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      await edit.tap(); await expect(page.locator('#topicTitle')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await trigger.tap(); await expect(menu).toHaveAttribute('open', '');
+      await trigger.tap(); await expect(menu).not.toHaveAttribute('open');
+      await trigger.tap();
+      await page.locator('#canvasViewport').tap({ position: { x: 5, y: 5 } });
+      await expect(menu).not.toHaveAttribute('open');
+    } finally { await context.close(); }
   });
 
   test('selected arrows delete independently, protect text editing, and persist through batch sync and reload', async ({ page }) => {
@@ -2921,6 +3029,9 @@ test.describe('discussion canvas', () => {
         await card(page, 'b').getByRole('checkbox').check();
         await page.locator('#canvasExpand').click();
         await page.screenshot({ path: testInfo.outputPath('expanded-canvas-' + width + '-' + scheme + '.png'), fullPage: true });
+        await card(page, 'a').locator('.topic-actions > summary').click();
+        await page.screenshot({ path: testInfo.outputPath('canvas-actions-' + width + '-' + scheme + '.png') });
+        await page.keyboard.press('Escape');
         await page.locator('.canvas-group-toggle').click();
         await page.screenshot({ path: testInfo.outputPath('collapsed-canvas-' + width + '-' + scheme + '.png'), fullPage: true });
         expect(errors).toEqual([]);

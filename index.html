@@ -777,11 +777,14 @@
   .canvas-card .canvas-remarks { font-size: 13px; max-height: 39px; -webkit-line-clamp: 2; white-space: pre-wrap; }
   .canvas-meta { font-size: 12px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .canvas-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
-  .canvas-card .topic-actions[open] {
-    position: absolute; z-index: 8; right: 12px; top: 44px; width: 260px;
-    max-height: 400px; overflow: auto; padding: 12px; background: var(--bg);
+  .canvas-card .topic-actions > summary { min-height: 32px; display: list-item; align-content: center; }
+  .canvas-card .canvas-actions-content {
+    position: absolute; z-index: 8; right: 12px; bottom: 56px; width: 260px;
+    max-height: 188px; overflow: auto; padding: 12px; background: var(--bg);
     border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 4px 12px #0002;
   }
+  .canvas-edit { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 6px; }
+  .canvas-edit .ui-icon { width: 14px; height: 14px; }
   .canvas-card:has(.topic-actions[open]) { z-index: 6; }
   .canvas-card .topic-actions label { display: block; margin-top: 8px; font-size: 13px; }
   .canvas-card .topic-actions select { width: 100%; min-width: 0; }
@@ -825,6 +828,8 @@
     .canvas-port { width: 44px; height: 44px; }
     .canvas-arrow-hit { stroke-width: 44; }
     .canvas-select, .canvas-resize { width: 44px; height: 44px; }
+    .canvas-edit { width: 44px; height: 44px; }
+    .canvas-card .topic-actions > summary { min-height: 44px; }
     .canvas-group-header .canvas-group-icon { flex-basis: 44px; width: 44px; min-height: 44px; }
     #topicCanvasViewPanel.canvas-expanded { inset: 6px; padding: 8px; }
   }
@@ -1102,7 +1107,7 @@
       <button class="btn" id="canvasZoomIn" aria-label="Zoom in" title="Zoom in">+</button>
       <button class="btn" id="canvasExpand" aria-label="Expand canvas" title="Expand canvas" aria-pressed="false"></button>
     </div>
-    <p id="canvasHelp">Drag empty space to pan; drag a card to move it. Shift-click or use checkboxes to select several cards; Shift-drag selects text. Drag an edge dot to connect. Select an arrow, then use the trash icon or Delete/Backspace to remove it. Drag a group's corner to resize. Keyboard: Space picks up a card or resize handle, arrows adjust, Enter saves; Escape cancels. Ctrl/⌘ + wheel zooms.</p>
+    <p id="canvasHelp">Drag empty space to pan; drag a card to move it. Double-click a card or use its pencil icon to edit. Shift-click or use checkboxes to select several cards; Shift-drag selects text. Drag an edge dot to connect. Select an arrow, then use the trash icon or Delete/Backspace to remove it. Drag a group's corner to resize. Keyboard: Space picks up a card or resize handle, arrows adjust, Enter saves; Escape cancels. Ctrl/⌘ + wheel zooms.</p>
     <div id="canvasViewport" tabindex="0" role="region" aria-label="Discussion canvas" aria-describedby="canvasHelp">
       <div id="canvasSizer"><div id="topicCanvas"></div></div>
     </div>
@@ -2864,6 +2869,7 @@
       restore: 'M3 9h6V3 M15 3v6h6 M9 21v-6H3 M21 15h-6v6',
       resize: 'M8 20L20 8 M14 20l6-6',
       chevron: 'M9 5l7 7-7 7',
+      pencil: 'M4 16l-1 5 5-1L20 8l-4-4Z M14 6l4 4',
     };
     path.setAttribute('d', paths[name]);
     svg.append(path);
@@ -3036,7 +3042,13 @@
         button.type = 'button';
         button.className = label === 'Delete' ? 'btn btn-danger' : 'btn';
         button.textContent = label;
-        button.addEventListener('click', () => { actionMenu.open = false; action(); });
+        button.addEventListener('click', () => {
+          actionMenu.open = false;
+          if (actionMenu.closest('.canvas-card') && actionMenu.contains(document.activeElement)) {
+            actionSummary.focus({ preventScroll: true });
+          }
+          action();
+        });
         actionMenu.appendChild(button);
       });
       const colorMenu = document.createElement('details');
@@ -3187,6 +3199,7 @@
   }
 
   let canvasMove = null;
+  let lastCanvasDragAt = -Infinity;
   let canvasPan = null;
   const selectedCanvasTopics = new Set();
   const collapsedCanvasGroups = new Set();
@@ -3414,6 +3427,7 @@
   function announceCanvas(text) { document.getElementById('canvasAnnouncement').textContent = text; }
   function cancelCanvasMove() {
     if (!canvasMove) return;
+    if (canvasMove.pointerId !== null && (canvasMove.dx || canvasMove.dy)) lastCanvasDragAt = performance.now();
     const { handle } = canvasMove;
     canvasMove = null;
     handle.classList.remove('canvas-moving');
@@ -3468,6 +3482,7 @@
   function previewCanvasMove(dx, dy) {
     if (!canvasMove) return;
     const move = canvasMove;
+    if (move.pointerId !== null) lastCanvasDragAt = performance.now();
     move.handle.classList.add('canvas-moving');
     move.dx = Math.round(Math.max(move.minX, Math.min(dx, move.maxX)));
     move.dy = Math.round(Math.max(move.minY, Math.min(dy, move.maxY)));
@@ -3488,6 +3503,7 @@
   function finishCanvasMove() {
     if (!canvasMove) return;
     const move = canvasMove;
+    if (move.pointerId !== null && (move.dx || move.dy)) lastCanvasDragAt = performance.now();
     canvasMove = null;
     move.handle.classList.remove('canvas-moving');
     if (move.handle instanceof HTMLButtonElement) move.handle.setAttribute('aria-pressed', 'false');
@@ -3787,6 +3803,37 @@
       remove.setAttribute('aria-label', 'Remove arrow to ' + other.title);
       menu.append(remove);
     });
+    const summary = menu.querySelector(':scope > summary');
+    const content = document.createElement('div');
+    content.className = 'canvas-actions-content';
+    content.append(...[...menu.children].filter(child => child !== summary));
+    menu.append(content);
+    summary.addEventListener('click', () => {
+      document.querySelectorAll('.canvas-card .topic-actions[open]').forEach(other => {
+        if (other !== menu) other.open = false;
+      });
+    });
+    menu.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !menu.open) return;
+      event.preventDefault(); event.stopPropagation();
+      menu.open = false;
+      summary.focus({ preventScroll: true });
+    }, true);
+    const closeAfterAction = () => {
+      menu.open = false;
+      if (menu.isConnected && content.contains(document.activeElement)) summary.focus({ preventScroll: true });
+    };
+    menu.addEventListener('click', event => {
+      if (event.target.closest('button')) closeAfterAction();
+    });
+    menu.addEventListener('change', closeAfterAction);
+  }
+  for (const type of ['pointerdown', 'focusin']) {
+    document.addEventListener(type, event => {
+      document.querySelectorAll('.canvas-card .topic-actions[open]').forEach(menu => {
+        if (!menu.contains(event.target)) menu.open = false;
+      });
+    });
   }
 
   function renderTopicCanvas(visible) {
@@ -3922,7 +3969,6 @@
       card.setAttribute('aria-label', topic.title);
       let shiftStart = null, shiftDragged = false;
       card.addEventListener('focus', () => { if (!shiftStart && !selectedCanvasTopics.size) selectCanvasTopic(topic.id); });
-      card.addEventListener('dblclick', () => cancelCanvasMove());
       card.addEventListener('pointerdown', event => {
         shiftStart = event.shiftKey && !event.target.closest(canvasInteractive) ? { x: event.clientX, y: event.clientY } : null;
         shiftDragged = false;
@@ -3974,9 +4020,23 @@
       const menu = row.querySelector('.topic-actions');
       appendCanvasActions(menu, topic);
       const hasDraft = topicDrafts.some(draft => draft.topicId === topic.id);
-      const edit = canvasButton(hasDraft ? 'Fix draft in List' : 'Edit', () => {
+      const editTopic = () => {
+        cancelCanvasMove();
+        cancelCanvasConnection(false);
+        window.getSelection().removeAllRanges();
+        menu.open = false;
         if (hasDraft) { topicView = 'list'; renderTopics(); saveViewState(); }
         else menu.querySelector('button').click();
+      };
+      const edit = canvasButton('', editTopic, 'btn canvas-edit');
+      edit.append(createUiIcon('pencil'));
+      edit.setAttribute('aria-label', hasDraft ? 'Fix draft in List' : 'Edit');
+      edit.title = hasDraft ? 'Fix draft in List' : 'Edit topic';
+      card.addEventListener('dblclick', event => {
+        if (event.target.closest(canvasInteractive) || event.shiftKey || canvasConnection ||
+            performance.now() - lastCanvasDragAt < 500) return;
+        event.preventDefault();
+        editTopic();
       });
       const footer = document.createElement('div');
       footer.className = 'canvas-card-footer';

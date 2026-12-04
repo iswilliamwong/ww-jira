@@ -181,12 +181,17 @@ and offline HTML copies before sharing canvas data.
 ### Freeform canvas
 
 Choose **List / Canvas** within Discussion. List retains its inline editors and
-reorder controls. Canvas shows bounded title/remarks previews; **Edit** opens
-the same full topic editor, and **Actions** retains conversion and deletion.
+reorder controls. Canvas shows bounded title/remarks previews; double-click a
+card's content or use its pencil icon to open the same full topic editor.
+Buttons, checkboxes and connection points do not open the editor on double-click.
+**Actions** retains conversion and deletion. Its trigger stays in place:
+press it again, click outside, or press Escape to close. Opening another card's
+Actions closes the previous menu; choosing an action closes it too.
+Escape returns focus to the trigger before restoring an expanded canvas.
 Invalid list drafts remain recoverable and offer **Fix draft in List**.
 
 Drag a card's body with mouse or touch; buttons and other interactive controls
-retain their normal behavior. Double-click text or hold Shift while dragging
+retain their normal behavior. Hold Shift while dragging
 to select text instead. Empty canvas space uses the hand tool by default:
 press and drag to pan, with no tool switch or Space key required. Escape cancels
 the current mouse pan. Clicking empty space clears selection. Touch keeps native
