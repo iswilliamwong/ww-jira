@@ -910,10 +910,20 @@
       padding: 6px 12px;
     }
     tr.mobile-card-collapsed td:not(.mobile-card-summary) { display: none; }
-    tr:not(.prefix-header) td.mobile-card-summary { display: block; padding: 0; }
+    tr:not(.prefix-header) td.mobile-card-summary { display: flex; padding: 0; gap: 0; }
     tr:not(.prefix-header) td.mobile-card-summary::before { content: none; }
+    .mobile-order-handle {
+      display: inline-flex; align-items: center; justify-content: center;
+      flex: 0 0 44px; min-height: 48px; padding: 0; border: 0;
+      border-inline-end: 1px solid var(--border); background: transparent;
+      color: var(--text-secondary); cursor: grab; touch-action: none; user-select: none;
+    }
+    .mobile-order-handle:active { cursor: grabbing; }
+    .mobile-order-handle:disabled { opacity: .4; cursor: default; }
+    .mobile-order-handle:focus-visible { outline: 2px solid var(--view-accent); outline-offset: -2px; }
+    tr:not(.prefix-header) td.mobile-card-summary > .mobile-order-handle { flex: 0 0 44px; }
     .mobile-card-toggle {
-      display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px;
+      display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; min-height: 48px;
       padding: 10px 12px; border: 0; background: transparent;
       color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
     }
@@ -1419,6 +1429,7 @@
   let lastUpdateTo = '';
   let hideDone = true;
   let draggedOrder = null;
+  let mobileOrderDrag = null;
 
   let DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
   let TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
@@ -2700,7 +2711,7 @@
   const expandedTextFields = new Set();
   const expandedMobileCards = new Set();
 
-  function addMobileCardSummary(row, key, heading, preview, previewControl, invalid = false) {
+  function addMobileCardSummary(row, key, heading, preview, previewControl, order, invalid = false) {
     const cell = document.createElement('td');
     cell.className = 'mobile-card-summary';
     const button = document.createElement('button');
@@ -2734,7 +2745,7 @@
       sizeTableTextareas(row.querySelectorAll('textarea'));
     });
     previewControl.addEventListener('input', () => { text.textContent = previewControl.value; });
-    cell.appendChild(button);
+    cell.append(createMobileOrderHandle(order), button);
     row.prepend(cell);
     update();
   }
@@ -3191,7 +3202,9 @@
       actions.appendChild(actionMenu);
       row.appendChild(actions);
       const titleControl = row.querySelector('[data-topic-field="title"]');
-      addMobileCardSummary(row, 'topic:' + topic.id, '', titleControl.value, titleControl,
+      addMobileCardSummary(row, 'topic:' + topic.id, '', titleControl.value, titleControl, {
+        id: topic.id, label: 'topic ' + topic.title, attribute: 'topic', visibleIds, onMove: reorderTopic
+      },
         topicDrafts.some(draft => draft.topicId === topic.id));
       updateMobileTopicColor(row, topic);
       return row;
@@ -4303,6 +4316,8 @@
         row.querySelector('.topic-color-trigger').setAttribute('aria-label',
           'Color for ' + value + ': ' + (TOPIC_COLORS[topic.color] || 'No color'));
         setOrderControlLabels(row.querySelector('.order-controls'), 'topic ' + value, '');
+        row.querySelector('.mobile-order-handle').setAttribute('aria-label',
+          'Reorder topic ' + value + '. Drag or use Arrow Up / Arrow Down.');
       }
       if (['status', 'priority', 'edd'].includes(field)) {
         topic.lastReview = localDateIso();
@@ -4770,6 +4785,12 @@
 
   function clearOrderDrag() {
     draggedOrder = null;
+    if (mobileOrderDrag) {
+      const { handle, pointerId, frame } = mobileOrderDrag;
+      mobileOrderDrag = null;
+      if (frame) cancelAnimationFrame(frame);
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    }
     document.querySelectorAll('.order-dragging, .drop-before, .drop-after')
       .forEach(row => row.classList.remove('order-dragging', 'drop-before', 'drop-after'));
   }
@@ -4777,8 +4798,92 @@
   function restoreOrderFocus(body, attribute, id, action) {
     const row = Array.from(body.querySelectorAll('[data-' + attribute + ']'))
       .find(element => element.dataset[attribute] === id);
-    const button = row && row.querySelector('[data-order-action="' + action + '"]');
+    const button = row && row.querySelector(action === 'mobile' ? '.mobile-order-handle' :
+      '[data-order-action="' + action + '"]');
     (button && !button.disabled ? button : row && row.querySelector('.drag-handle'))?.focus();
+  }
+
+  function createMobileOrderHandle({ id, label, attribute, visibleIds, onMove }) {
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'mobile-order-handle';
+    handle.disabled = visibleIds.length < 2;
+    handle.setAttribute('aria-label', 'Reorder ' + label + '. Drag or use Arrow Up / Arrow Down.');
+    handle.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3h2v2H5zm4 0h2v2H9zM5 7h2v2H5zm4 0h2v2H9zM5 11h2v2H5zm4 0h2v2H9z" fill="currentColor"/></svg>';
+
+    function updateTarget() {
+      const drag = mobileOrderDrag;
+      if (!drag || drag.handle !== handle || !drag.moved) return;
+      document.querySelectorAll('.drop-before, .drop-after')
+        .forEach(row => row.classList.remove('drop-before', 'drop-after'));
+      const element = document.elementFromPoint(drag.x, drag.y);
+      const row = element && element.closest('[data-' + attribute + ']');
+      const targetId = row && row.dataset[attribute];
+      drag.targetId = visibleIds.includes(targetId) && targetId !== id ? targetId : null;
+      drag.invalid = !row || !visibleIds.includes(targetId);
+      if (drag.targetId) {
+        const rect = row.getBoundingClientRect();
+        drag.after = drag.y > rect.top + rect.height / 2;
+        row.classList.add(drag.after ? 'drop-after' : 'drop-before');
+      }
+    }
+
+    function scrollAtEdge() {
+      const drag = mobileOrderDrag;
+      if (!drag || drag.handle !== handle || !drag.moved) return;
+      drag.frame = null;
+      const direction = drag.y < 48 ? -1 : drag.y > innerHeight - 48 ? 1 : 0;
+      if (!direction) return;
+      const before = window.scrollY;
+      window.scrollBy(0, direction * 14);
+      if (window.scrollY !== before) {
+        updateTarget();
+        drag.frame = requestAnimationFrame(scrollAtEdge);
+      }
+    }
+
+    handle.addEventListener('keydown', event => {
+      const direction = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+      if (!direction) return;
+      event.preventDefault();
+      const targetId = visibleIds[visibleIds.indexOf(id) + direction];
+      if (targetId !== undefined) onMove(id, targetId, direction > 0, 'mobile');
+    });
+    handle.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      clearOrderDrag();
+      handle.focus({ preventScroll: true });
+      mobileOrderDrag = { handle, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+        x: event.clientX, y: event.clientY, moved: false, targetId: null, invalid: false, frame: null };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener('pointermove', event => {
+      const drag = mobileOrderDrag;
+      if (!drag || drag.handle !== handle || drag.pointerId !== event.pointerId) return;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!drag.moved && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= 6) {
+        drag.moved = true;
+        handle.closest('tr').classList.add('order-dragging');
+      }
+      updateTarget();
+      if (drag.moved && !drag.frame) drag.frame = requestAnimationFrame(scrollAtEdge);
+    });
+    handle.addEventListener('pointerup', event => {
+      const drag = mobileOrderDrag;
+      if (!drag || drag.handle !== handle || drag.pointerId !== event.pointerId) return;
+      const { moved, targetId, after, invalid } = drag;
+      clearOrderDrag();
+      if (moved && targetId) onMove(id, targetId, after, 'mobile');
+      else if (moved && invalid) showToast(attribute === 'ticket' ?
+        'Drop on a ticket in the same Jira Project.' : 'Drop on a visible discussion topic.');
+    });
+    handle.addEventListener('pointercancel', clearOrderDrag);
+    handle.addEventListener('lostpointercapture', () => {
+      if (mobileOrderDrag && mobileOrderDrag.handle === handle) clearOrderDrag();
+    });
+    return handle;
   }
 
   function setOrderControlLabels(controls, label, scope) {
@@ -5110,7 +5215,9 @@
           remarksContent.append(wrapLongText(remarks, 'ticket:' + id + ':remarks'), remove);
           remarksCell.appendChild(remarksContent);
           row.appendChild(remarksCell);
-          addMobileCardSummary(row, 'ticket:' + id, id, description.value, description);
+          addMobileCardSummary(row, 'ticket:' + id, id, description.value, description, {
+            id, label: id, attribute: 'ticket', visibleIds: ids, onMove: reorderTicket
+          });
           rows.appendChild(row);
         });
       }

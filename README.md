@@ -144,6 +144,9 @@ and JSON backups preserve it.
 On screens 700px wide or narrower, Jira tickets and discussion topics start as
 compact cards. Select a card's summary to show or hide its editable fields.
 Card expansion lasts for the current page session and does not change synced data.
+Drag the grip on a compact card to reorder it, or focus the grip and use the
+up/down arrow keys. Dragging near the screen edge scrolls the page. Ticket
+ordering stays within its Jira Project; filtered-out items keep their positions.
 
 **Discussion topics** are stored with tickets and included in GitHub sync,
 browser recovery and JSON backups. Choose the Discussion tab and **Add topic**
