@@ -162,7 +162,8 @@ text, links and the rest of the page retain their native context menus.
 The palette icon under **Actions** remains available. Named radio choices work with Tab,
 arrow keys and Space; Escape closes the palette and returns focus. Clicking
 outside also dismisses it. The button works with touch and keyboard, without
-right-click. The list title area and canvas card are tinted in both themes;
+right-click. The compact icons retain larger touch targets and visible keyboard
+focus. The list title area and canvas card are tinted in both themes;
 color is independent of Status, Priority, Last review, order and position.
 
 Topic color is an optional `color` field containing a lowercase palette name.
@@ -206,7 +207,16 @@ Drag a point onto another card to create a directed arrow. For touch or keyboard
 activate a connection point, then tap the destination card or Tab to it and press
 Enter. Escape cancels; self-connections, duplicates and drops outside another
 card do not add arrows. Connection points keep their hit size when zoomed out.
-Outgoing connections have named **Remove arrow** buttons in the same menu.
+
+Click or tap an arrow to select it, then use the **trash icon** beside the zoom
+controls, or press Delete / Backspace. With a keyboard, Tab to a connection to
+select it. Only that arrow is removed; its topics and other connections stay.
+Escape, clicking elsewhere or focusing an editor clears selection. Delete and
+Backspace never remove an arrow while editing text. Arrow selection is local,
+while deletion uses the usual shared save/sync flow. The source card's
+**Actions → Remove arrow to …** remains available, including for overlapping
+connections. Hit areas follow zoom without covering cards or group controls.
+
 Arrows follow their endpoints, including group moves. Deleting or converting a
 topic removes its position and incident arrows; converted topic history and
 color remain on the ticket. Filtering hides a connection if either endpoint is

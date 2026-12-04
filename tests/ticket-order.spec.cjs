@@ -1760,6 +1760,15 @@ test('malformed remote order cannot replace valid local tickets', async ({ page 
 test.describe('discussion canvas', () => {
   const card = (page, id) => page.locator('.canvas-card[data-topic="' + id + '"]');
   const handle = (page, id) => card(page, id);
+  const arrowHit = (page, from, to) => page.locator('.canvas-arrow[data-from="' + from + '"][data-to="' + to + '"] .canvas-arrow-hit');
+  async function arrowPoint(hit) {
+    await hit.scrollIntoViewIfNeeded();
+    return hit.evaluate(path => {
+      const point = path.getPointAtLength(50);
+      const screen = new DOMPoint(point.x, point.y).matrixTransform(path.getScreenCTM());
+      return { x: screen.x, y: screen.y };
+    });
+  }
   const position = async (page, id) => (await saved(page)).discussionCanvas.positions.find(p => p.topicId === id);
   const emptyCanvas = () => ({ positions: [], groups: [], arrows: [] });
   const layout = () => ({
@@ -2109,6 +2118,8 @@ test.describe('discussion canvas', () => {
     const trigger = card(page, 'a').locator('.topic-color-trigger');
     await expect(trigger).toHaveText('');
     await expect(trigger.locator('svg')).toHaveCount(1);
+    expect((await trigger.locator('svg').boundingBox()).width).toBe(14);
+    expect((await trigger.boundingBox()).width).toBe(32);
     await expect(card(page, 'a').getByRole('button', { name: /^Move/ })).toHaveCount(0);
     const start = await position(page, 'a'), title = card(page, 'a').locator('h3'), box = await title.boundingBox();
     await page.mouse.move(box.x + 10, box.y + 10);
@@ -2139,6 +2150,126 @@ test.describe('discussion canvas', () => {
     expect(await position(page, 'a')).toEqual(moved);
     await page.locator('#topicListView').click();
     await expect(topicRow(page, 'a').locator('.topic-color-trigger')).toHaveText('');
+    expect((await topicRow(page, 'a').locator('.topic-color-trigger svg').boundingBox()).width).toBe(14);
+    const paletteBox = await topicRow(page, 'a').locator('.topic-color-trigger').boundingBox();
+    const orderBox = await topicRow(page, 'a').locator('.order-controls').boundingBox();
+    expect(Math.abs(paletteBox.y + paletteBox.height / 2 - orderBox.y - orderBox.height / 2)).toBeLessThan(1);
+    await topicRow(page, 'a').locator('.topic-actions > summary').click();
+    expect((await topicRow(page, 'a').locator('.topic-color-menu > summary svg').boundingBox()).width).toBe(14);
+  });
+
+  test('selected arrows delete independently, protect text editing, and persist through batch sync and reload', async ({ page }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
+    const state = snapshot([], { discussionTopics: [topic('a'), topic('b'), topic('c')],
+      discussionCanvas: { ...layout(), arrows: [{ from: 'a', to: 'c' }, { from: 'b', to: 'c' }] } });
+    const { remote, errors } = await boot(page, [], { github: true, state, remote: { state } });
+    await connect(page);
+    await canvas(page);
+    const initial = await saved(page), hit = arrowHit(page, 'a', 'c');
+    const point = await arrowPoint(hit);
+    await page.mouse.click(point.x, point.y);
+    await expect(hit).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#removeCanvasArrow')).toHaveAccessibleName('Remove arrow from Topic a to Topic c');
+    expect(await saved(page)).toEqual(initial);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#removeCanvasArrow')).toBeHidden();
+    await page.keyboard.press('Backspace');
+    expect((await saved(page)).discussionCanvas).toEqual(initial.discussionCanvas);
+    await hit.focus();
+    const name = page.getByRole('textbox', { name: 'Group name', exact: true });
+    await name.focus();
+    await name.press('End');
+    await name.press('Delete');
+    await name.press('Backspace');
+    await name.fill('Planning');
+    await expect(page.locator('#removeCanvasArrow')).toBeHidden();
+    expect((await saved(page)).discussionCanvas.arrows).toEqual(initial.discussionCanvas.arrows);
+    await hit.focus();
+    await page.keyboard.press('Delete');
+    const removed = await saved(page);
+    expect(removed.discussionTopics).toEqual(initial.discussionTopics);
+    expect(removed.discussionCanvas).toEqual({ ...initial.discussionCanvas, arrows: [{ from: 'b', to: 'c' }] });
+    await expect(page.locator('#canvasViewport')).toBeFocused();
+    expect(remote.writes).toHaveLength(0);
+    await page.clock.runFor(45000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.state.discussionCanvas).toEqual(removed.discussionCanvas);
+    await page.reload();
+    await page.locator('#topicsTab').click();
+    await expect(page.locator('.canvas-arrow-hit')).toHaveCount(1);
+    await arrowHit(page, 'b', 'c').focus();
+    await page.keyboard.press('Backspace');
+    expect((await saved(page)).discussionCanvas).toEqual({ ...initial.discussionCanvas, arrows: [] });
+    expect(errors).toEqual([]);
+  });
+
+  test('arrow hit areas stay behind card dragging, ports and group controls', async ({ page }) => {
+    const fixture = layout();
+    fixture.positions[1].y = 230;
+    fixture.groups[0].height = 520;
+    fixture.groups.push({ id: 'h', title: 'Crossing', x: 200, y: 340, width: 480, height: 320 });
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: fixture } });
+    await canvas(page);
+    const hit = arrowHit(page, 'a', 'c');
+    await hit.scrollIntoViewIfNeeded();
+    const name = page.locator('[data-group="h"] input');
+    await name.click({ position: { x: 5, y: 16 } });
+    await expect(name).toBeFocused();
+    await name.fill('Still editable');
+    await name.press('Tab');
+    expect((await saved(page)).discussionCanvas.groups.find(group => group.id === 'h').title).toBe('Still editable');
+    const box = await card(page, 'b').boundingBox();
+    await page.mouse.move(box.x + 20, box.y + 130);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 30, box.y + 140, { steps: 4 });
+    await page.mouse.up();
+    expect(await position(page, 'b')).toMatchObject({ x: 366, y: 240 });
+    await card(page, 'b').locator('[data-side="left"]').click();
+    await expect(card(page, 'b').locator('[data-side="left"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await hit.focus();
+    await card(page, 'b').locator('.topic-color-trigger').click();
+    await expect(page.locator('#topicColorPopup')).toBeVisible();
+    await expect(page.locator('#removeCanvasArrow')).toBeHidden();
+    expect((await saved(page)).discussionCanvas.arrows).toEqual(fixture.arrows);
+  });
+
+  test('touch selects and removes a zoomed arrow while palette and delete targets remain usable', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() } });
+      await canvas(page);
+      const trigger = card(page, 'a').locator('.topic-color-trigger');
+      expect((await trigger.boundingBox()).width).toBeGreaterThanOrEqual(44);
+      expect((await trigger.locator('svg').boundingBox()).width).toBe(14);
+      await page.locator('#canvasZoomOut').click();
+      await page.locator('#canvasZoomOut').click();
+      const before = await saved(page), hit = arrowHit(page, 'a', 'c'), point = await arrowPoint(hit);
+      await page.touchscreen.tap(point.x, point.y);
+      await expect(hit).toHaveAttribute('aria-pressed', 'true');
+      await page.locator('#canvasViewport').dispatchEvent('wheel', {
+        ctrlKey: true, deltaY: -100, clientX: point.x, clientY: point.y,
+      });
+      await expect(page.locator('#canvasZoomReset')).toHaveText('61%');
+      await expect(hit).toHaveAttribute('aria-pressed', 'true');
+      expect(await saved(page)).toEqual(before);
+      const remove = page.getByRole('button', { name: 'Remove arrow from Topic a to Topic c', exact: true });
+      expect((await remove.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      await remove.tap();
+      expect((await saved(page)).discussionCanvas).toEqual({ ...before.discussionCanvas, arrows: [] });
+      expect((await saved(page)).discussionTopics).toEqual(before.discussionTopics);
+      await expect(page.locator('#removeCanvasArrow')).toBeHidden();
+      await page.reload();
+      await page.locator('#topicsTab').click();
+      await expect(page.locator('.canvas-arrow-hit')).toHaveCount(0);
+      await page.locator('#topicListView').click();
+      await page.setViewportSize({ width: 320, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    } finally { await context.close(); }
   });
 
   test('zoom is browser-only and scaled card/group dragging uses shared coordinates', async ({ page }) => {
@@ -2298,7 +2429,12 @@ test.describe('discussion canvas', () => {
         expect(metrics.scroll).toBe('auto');
         metrics.cards.forEach(value => expect(value.content).toBeLessThanOrEqual(value.height));
         await page.mouse.move(0, 0);
+        await arrowHit(page, 'a', 'c').evaluate(hit => hit.focus({ preventScroll: true }));
+        await expect(page.locator('#removeCanvasArrow')).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('canvas-' + width + '-' + scheme + '.png'), fullPage: true });
+        await page.locator('#topicListView').click();
+        await expect(page.locator('#removeCanvasArrow')).toBeHidden();
+        await page.screenshot({ path: testInfo.outputPath('palette-list-' + width + '-' + scheme + '.png'), fullPage: true });
         expect(errors).toEqual([]);
       });
     }

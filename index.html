@@ -652,6 +652,8 @@
   #topicsTable [data-topic-field="title"] { min-width: 140px; }
   .topic-title { min-width: 140px; }
   .topic-title textarea { width: 100%; }
+  .topic-title-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+  .topic-title-controls .order-controls, .topic-title-controls .topic-color-trigger { margin: 0; }
   [data-topic-color="blue"] { --topic-color: var(--topic-blue); }
   [data-topic-color="purple"] { --topic-color: var(--topic-purple); }
   [data-topic-color="teal"] { --topic-color: var(--topic-teal); }
@@ -692,12 +694,15 @@
   #topicsTable .review-old { color: var(--danger); }
   .topic-view-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .topic-view-bar .filter-summary { margin: 0 auto 0 0; }
-  .topic-color-trigger { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 8px; margin-top: 4px; }
+  .topic-color-trigger { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 6px; margin-top: 4px; border-color: transparent; background: transparent; }
   .ui-icon { width: 20px; height: 20px; flex: 0 0 20px; pointer-events: none; }
-  .topic-color-trigger .topic-color-swatch { width: 20px; height: 20px; flex: 0 0 20px; border: 0; border-radius: 0; background: none; color: var(--topic-color, var(--view-accent)); }
+  .topic-color-trigger .topic-color-swatch { width: 14px; height: 14px; flex: 0 0 14px; border: 0; border-radius: 0; background: none; color: var(--topic-color, var(--view-accent)); }
+  .topic-color-trigger .ui-icon, .topic-color-menu > summary .ui-icon { width: 14px; height: 14px; flex: 0 0 14px; }
   .topic-color-menu > summary .ui-icon { vertical-align: middle; }
   .canvas-toolbar { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 8px; }
   .canvas-toolbar .btn { min-height: 44px; min-width: 44px; }
+  #removeCanvasArrow { margin-right: auto; display: inline-flex; align-items: center; justify-content: center; }
+  #removeCanvasArrow[hidden] { display: none; }
   #canvasZoomReset { min-width: 68px; font-variant-numeric: tabular-nums; }
   #topicColorPopup {
     position: fixed; z-index: 120; width: 200px; max-width: calc(100vw - 16px);
@@ -767,21 +772,29 @@
   .canvas-card .topic-actions select { width: 100%; min-width: 0; }
   .canvas-card .topic-actions .topic-color-menu label { display: flex; }
   .canvas-group {
-    position: absolute; z-index: -2; padding: 8px 12px;
-    border: 1px dashed var(--view-accent); border-radius: var(--radius);
+    position: absolute; padding: 8px 12px; pointer-events: none;
+    border: 1px solid transparent; border-radius: var(--radius);
+  }
+  .canvas-group::before {
+    content: ""; position: absolute; inset: -1px; z-index: -2;
+    border: 1px dashed var(--view-accent); border-radius: inherit;
     background: color-mix(in srgb, var(--view-accent) 4%, var(--surface));
   }
-  .canvas-group-header { display: flex; gap: 8px; align-items: center; height: 32px; }
+  .canvas-group-header { display: flex; gap: 8px; align-items: center; height: 32px; pointer-events: auto; }
   .canvas-group-header input { min-width: 0; width: 240px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; }
   .canvas-group-header .btn { white-space: nowrap; }
   .canvas-group:has(.canvas-moving) { outline: 2px solid var(--view-accent); }
   #canvasArrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; color: var(--view-accent); }
+  .canvas-arrow-hit { pointer-events: stroke; stroke: transparent; stroke-width: 20; fill: none; cursor: pointer; outline: none; }
+  .canvas-arrow:hover .canvas-arrow-line { stroke-width: 3; }
+  .canvas-arrow.is-selected .canvas-arrow-line { stroke-width: 4; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .canvas-empty { padding: 24px; font-size: 14px; color: var(--text-secondary); }
   @media (pointer: coarse), (max-width: 700px) {
     .canvas-move, .topic-color-trigger, #topicColorPopup label { min-height: 44px; }
     .topic-color-trigger { width: 44px; height: 44px; }
     .canvas-port { width: 44px; height: 44px; }
+    .canvas-arrow-hit { stroke-width: 44; }
   }
 
   @media (min-width: 701px) {
@@ -844,6 +857,7 @@
     .order-controls button { width: 44px; height: 44px; }
     .topic-title, #topicsTable [data-topic-field="title"] { min-width: 0; }
     .topic-title .order-controls { justify-content: flex-end; }
+    .topic-title-controls { justify-content: flex-end; }
     tr:not(.prefix-header) td > * { flex: 1 1 auto; min-width: 0; }
     tr:not(.prefix-header) td > input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; }
     tr:not(.prefix-header) td > .delete-btn { flex: 0 0 auto; min-height: 40px; min-width: 40px; }
@@ -1049,12 +1063,13 @@
     <button class="btn hidden" id="addCanvasGroup">+ Group</button>
   </div>
   <div id="topicCanvasViewPanel" class="hidden">
-    <div class="canvas-toolbar" role="group" aria-label="Canvas zoom">
+    <div class="canvas-toolbar" role="group" aria-label="Canvas controls">
+      <button class="btn" id="removeCanvasArrow" hidden disabled aria-label="Remove selected arrow" title="Remove selected arrow"></button>
       <button class="btn" id="canvasZoomOut" aria-label="Zoom out" title="Zoom out">−</button>
       <button class="btn" id="canvasZoomReset" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
       <button class="btn" id="canvasZoomIn" aria-label="Zoom in" title="Zoom in">+</button>
     </div>
-    <p id="canvasHelp">Drag a card to move it; Shift-drag or double-click to select text. Drag an edge dot to another card to connect, or tap a dot then a card. Keyboard: focus a card, Space to pick up, arrows to move, Enter to save; Escape cancels. Ctrl/⌘ + wheel zooms.</p>
+    <p id="canvasHelp">Drag a card to move it; Shift-drag or double-click to select text. Drag an edge dot to another card to connect, or tap a dot then a card. Select an arrow, then use the trash icon or Delete/Backspace to remove it. Keyboard: focus a card, Space to pick up, arrows to move, Enter to save; Escape cancels. Ctrl/⌘ + wheel zooms.</p>
     <div id="canvasViewport" tabindex="0" role="region" aria-label="Discussion canvas" aria-describedby="canvasHelp">
       <div id="canvasSizer"><div id="topicCanvas"></div></div>
     </div>
@@ -2768,9 +2783,12 @@
     svg.setAttribute('stroke-linecap', 'round');
     svg.setAttribute('stroke-linejoin', 'round');
     const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', name === 'palette' ?
-      'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.6 1.6 0 0 1 1-2.8h2A4 4 0 0 0 21 10c-.6-4-4.6-7-9-7Z M7 10h.01 M10 7h.01 M14 7h.01 M17 10h.01' :
-      'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3');
+    const paths = {
+      palette: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.6 1.6 0 0 1 1-2.8h2A4 4 0 0 0 21 10c-.6-4-4.6-7-9-7Z M7 10h.01 M10 7h.01 M14 7h.01 M17 10h.01',
+      move: 'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3',
+      trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+    };
+    path.setAttribute('d', paths[name]);
     svg.append(path);
     return svg;
   }
@@ -2814,6 +2832,7 @@
   }, true);
 
   function renderTopics(refresh = false) {
+    clearCanvasArrowSelection();
     closeTopicColor(false);
     cancelCanvasMove();
     cancelCanvasConnection(false);
@@ -2892,11 +2911,13 @@
           applyTopicColor(content, topic);
           const title = document.createElement('div');
           title.className = 'topic-title';
-          title.append(content, createOrderControls({
+          const controls = document.createElement('div');
+          controls.className = 'topic-title-controls';
+          controls.append(createOrderControls({
             id: topic.id, label: 'topic ' + topic.title, scope: '', visibleIds,
             kind: 'topic', onMove: reorderTopic
-          }));
-          title.append(createColorTrigger(topic));
+          }), createColorTrigger(topic));
+          title.append(content, controls);
           cell.appendChild(title);
         } else {
           cell.appendChild(content);
@@ -3077,16 +3098,87 @@
         const edge = right ? CARD_WIDTH : 0;
         path.setAttribute('d', `M ${a.x + edge} ${a.y + CARD_HEIGHT / 2} H ${x} V ${b.y + CARD_HEIGHT / 2} H ${b.x + edge}`);
       }
+      path.parentElement.querySelector('.canvas-arrow-hit').setAttribute('d', path.getAttribute('d'));
     });
   }
 
   let canvasMove = null;
   let selectedCanvasTopic = null;
+  let selectedCanvasArrow = null;
   const canvasInteractive = 'button, input, textarea, select, summary, a, [contenteditable="true"], .topic-actions';
   function selectCanvasTopic(id) {
+    if (id !== null) clearCanvasArrowSelection();
     selectedCanvasTopic = id;
     document.querySelectorAll('.canvas-card').forEach(card => card.classList.toggle('canvas-selected', card.dataset.topic === id));
   }
+  function clearCanvasArrowSelection() {
+    selectedCanvasArrow = null;
+    document.querySelectorAll('.canvas-arrow').forEach(group => {
+      group.classList.remove('is-selected');
+      group.querySelector('.canvas-arrow-hit').setAttribute('aria-pressed', 'false');
+    });
+    const button = document.getElementById('removeCanvasArrow');
+    button.hidden = true;
+    button.disabled = true;
+  }
+  function selectCanvasArrow(arrow) {
+    cancelCanvasMove();
+    cancelCanvasConnection(false);
+    closeTopicColor(false);
+    selectCanvasTopic(null);
+    clearCanvasArrowSelection();
+    selectedCanvasArrow = arrow;
+    const group = [...document.querySelectorAll('.canvas-arrow')].find(group =>
+      group.dataset.from === arrow.from && group.dataset.to === arrow.to);
+    group.classList.add('is-selected');
+    const hit = group.querySelector('.canvas-arrow-hit');
+    hit.setAttribute('aria-pressed', 'true');
+    const button = document.getElementById('removeCanvasArrow');
+    const label = 'Remove ' + hit.getAttribute('aria-label').replace(/^Arrow/, 'arrow');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.hidden = false;
+    button.disabled = false;
+    announceCanvas(hit.getAttribute('aria-label') + ' selected. Use the trash icon or Delete to remove; Escape deselects.');
+  }
+  function removeCanvasArrow(arrow, returnToActions = false) {
+    const next = structuredClone(discussionCanvas);
+    next.arrows = next.arrows.filter(item => item.from !== arrow.from || item.to !== arrow.to);
+    if (commitCanvas(next)) {
+      renderTopics();
+      if (returnToActions) focusCanvasActions(arrow.from);
+      else document.getElementById('canvasViewport').focus({ preventScroll: true });
+      announceCanvas('Arrow removed. Topics unchanged.');
+    }
+  }
+  const removeArrowButton = document.getElementById('removeCanvasArrow');
+  removeArrowButton.append(createUiIcon('trash'));
+  removeArrowButton.addEventListener('click', () => {
+    if (selectedCanvasArrow) removeCanvasArrow(selectedCanvasArrow);
+  });
+  document.addEventListener('pointerdown', event => {
+    if (selectedCanvasArrow && !event.target.closest('.canvas-arrow-hit, #removeCanvasArrow')) clearCanvasArrowSelection();
+  });
+  document.addEventListener('focusin', event => {
+    if (selectedCanvasArrow && event.target.id !== 'canvasViewport' &&
+        !event.target.closest('.canvas-arrow-hit, #removeCanvasArrow, .canvas-toolbar')) {
+      clearCanvasArrowSelection();
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (!selectedCanvasArrow || event.defaultPrevented ||
+        event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      clearCanvasArrowSelection();
+      document.getElementById('canvasViewport').focus({ preventScroll: true });
+      announceCanvas('Arrow selection cleared.');
+    } else if (['Delete', 'Backspace'].includes(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !window.getSelection().toString()) {
+      event.preventDefault();
+      removeCanvasArrow(selectedCanvasArrow);
+    }
+  });
   function canvasPoint(clientX, clientY) {
     const viewport = document.getElementById('canvasViewport');
     const rect = viewport.getBoundingClientRect();
@@ -3132,6 +3224,7 @@
   }
 
   function startCanvasMove(kind, id, handle, event = null) {
+    clearCanvasArrowSelection();
     cancelCanvasMove();
     cancelCanvasConnection(false);
     closeTopicColor(false);
@@ -3454,11 +3547,7 @@
     menu.append(groupLabel);
     discussionCanvas.arrows.filter(arrow => arrow.from === topic.id).forEach(arrow => {
       const other = discussionTopics.find(t => t.id === arrow.to);
-      const remove = canvasButton('Remove arrow to ' + other.title.slice(0, 30), () => {
-        const next = structuredClone(discussionCanvas);
-        next.arrows = next.arrows.filter(a => a.from !== arrow.from || a.to !== arrow.to);
-        if (commitCanvas(next)) { renderTopics(); focusCanvasActions(topic.id); }
-      });
+      const remove = canvasButton('Remove arrow to ' + other.title.slice(0, 30), () => removeCanvasArrow(arrow, true));
       remove.style.whiteSpace = 'normal';
       remove.setAttribute('aria-label', 'Remove arrow to ' + other.title);
       menu.append(remove);
@@ -3508,11 +3597,12 @@
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.id = 'canvasArrows';
-    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('role', 'group');
+    svg.setAttribute('aria-label', 'Topic connections');
     const defs = document.createElementNS(svgNS, 'defs');
     const marker = document.createElementNS(svgNS, 'marker');
     for (const [key, value] of Object.entries({ id: 'canvasArrowHead', viewBox: '0 0 10 10', refX: '10', refY: '5',
-      markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' })) marker.setAttribute(key, value);
+      markerUnits: 'userSpaceOnUse', markerWidth: '14', markerHeight: '14', orient: 'auto-start-reverse' })) marker.setAttribute(key, value);
     const head = document.createElementNS(svgNS, 'path');
     head.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
     head.setAttribute('fill', 'currentColor');
@@ -3520,12 +3610,33 @@
     const visibleIds = new Set(visible.map(topic => topic.id));
     for (const arrow of discussionCanvas.arrows) {
       if (!visibleIds.has(arrow.from) || !visibleIds.has(arrow.to)) continue;
+      const group = document.createElementNS(svgNS, 'g');
+      group.classList.add('canvas-arrow');
+      group.dataset.from = arrow.from; group.dataset.to = arrow.to;
       const path = document.createElementNS(svgNS, 'path');
+      path.classList.add('canvas-arrow-line');
       path.dataset.from = arrow.from; path.dataset.to = arrow.to;
+      path.setAttribute('aria-hidden', 'true');
       path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '2');
+      path.setAttribute('vector-effect', 'non-scaling-stroke');
       path.setAttribute('stroke-linejoin', 'round');
       path.setAttribute('fill', 'none'); path.setAttribute('marker-end', 'url(#canvasArrowHead)');
-      svg.append(path);
+      const hit = document.createElementNS(svgNS, 'path');
+      hit.classList.add('canvas-arrow-hit');
+      hit.setAttribute('vector-effect', 'non-scaling-stroke');
+      hit.setAttribute('tabindex', '0');
+      hit.setAttribute('role', 'button');
+      hit.setAttribute('aria-pressed', 'false');
+      hit.setAttribute('aria-label', 'Arrow from ' + discussionTopics.find(topic => topic.id === arrow.from).title +
+        ' to ' + discussionTopics.find(topic => topic.id === arrow.to).title);
+      hit.setAttribute('aria-describedby', 'canvasHelp');
+      hit.addEventListener('focus', () => selectCanvasArrow(arrow));
+      hit.addEventListener('click', () => { selectCanvasArrow(arrow); hit.focus({ preventScroll: true }); });
+      hit.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectCanvasArrow(arrow); }
+      });
+      group.append(path, hit);
+      svg.append(group);
     }
     board.append(svg);
     for (const topic of visible) {
