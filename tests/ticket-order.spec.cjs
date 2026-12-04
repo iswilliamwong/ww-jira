@@ -597,30 +597,123 @@ test.describe('FO dashboard quick filter', () => {
     }
   });
 
-  for (const width of [1400, 390]) {
-    test(width + 'px placement outside More filters with keyboard access', async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+  async function expectControlContrast(control) {
+    const contrast = await control.evaluate(el => {
+      const style = getComputedStyle(el);
+      const ctx = document.createElement('canvas').getContext('2d');
+      const luminance = color => {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3).map(v => {
+          const s = v / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+      };
+      const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const bg = luminance(style.backgroundColor);
+      const border = luminance(style.borderColor);
+      return {
+        text: ratio(luminance(style.color), bg),
+        boundary: ratio(border, luminance(getComputedStyle(document.body).backgroundColor)),
+        focus: ratio(luminance(getComputedStyle(el.querySelector('input')).outlineColor), bg),
+      };
+    });
+    expect(contrast.text).toBeGreaterThanOrEqual(4.5);
+    expect(contrast.boundary).toBeGreaterThanOrEqual(3);
+    expect(contrast.focus).toBeGreaterThanOrEqual(3);
+  }
+
+  for (const width of [1400, 1024, 390, 320]) {
+    test(`${width}px right-aligned FO control and keyboard order in both themes`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: width <= 390 ? 844 : 1000 });
       await boot(page, fixtures());
-      const quick = page.getByRole('checkbox', { name: 'FO Dashboard', exact: true });
+      const group = page.getByRole('group', { name: 'Filters', exact: true });
+      const quick = group.getByRole('checkbox', { name: 'FO Dashboard', exact: true });
+      const control = quick.locator('..');
       await expect(page.locator('#moreFilters')).not.toHaveAttribute('open');
       await expect(quick).toBeVisible();
       expect(await quick.evaluate(input => input.closest('#moreFilters'))).toBeNull();
-      const label = await quick.locator('..').boundingBox();
+      const label = await control.boundingBox();
       const more = await page.locator('#moreFilters').boundingBox();
       expect(label.x).toBeGreaterThanOrEqual(0);
       expect(label.x + label.width).toBeLessThanOrEqual(width);
+      expect(label.x + label.width).toBeCloseTo(more.x + more.width, 0);
       expect(label.height).toBeGreaterThanOrEqual(44);
       expect(label.y + label.height).toBeLessThanOrEqual(more.y);
-      await quick.focus();
-      await page.keyboard.press('Space');
-      await expect(quick).toBeFocused();
-      expect(await ids(page)).toEqual(['TEST-1', 'TEST-3']);
-      for (const colorScheme of ['light', 'dark']) {
-        await page.emulateMedia({ colorScheme });
-        await page.screenshot({ path: testInfo.outputPath('fo-filter-' + colorScheme + '.png') });
+      if (width === 1400) {
+        const edd = await group.getByRole('group', { name: 'EDD month filter' }).boundingBox();
+        expect(label.y + label.height / 2).toBeCloseTo(edd.y + edd.height / 2, 0);
+        expect(label.x).toBeGreaterThan(edd.x + edd.width);
+      }
+      expect(await group.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+      const background = () => control.evaluate(el => getComputedStyle(el).backgroundColor);
+      const capture = (theme, state) => group.screenshot({
+        path: testInfo.outputPath(`fo-${width}-${theme}-${state}.png`), animations: 'disabled',
+      });
+      for (const theme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.mouse.move(0, 0);
+        await capture(theme, 'all');
+        const unselected = await background();
+        await page.locator('#withoutEddBtn').focus();
+        await page.keyboard.press('Tab');
+        await expect(quick).toBeFocused();
+        await expect(quick).toHaveCSS('outline-style', 'solid');
+        await expectControlContrast(control);
+        await page.keyboard.press('Space');
+        await expect(quick).toBeChecked();
+        expect(await ids(page)).toEqual(['TEST-1', 'TEST-3']);
+        const selected = await background();
+        expect(selected).not.toBe(unselected);
+        await expectControlContrast(control);
+        await capture(theme, 'yes-focused');
+
+        await page.keyboard.press('Tab');
+        const summary = page.locator('#moreFiltersSummary');
+        await expect(summary).toBeFocused();
+        await page.keyboard.press('Enter');
+        const advanced = page.locator('#foDashboardFilter');
+        await advanced.selectOption('no');
+        await summary.click();
+        await expect(quick).toHaveJSProperty('indeterminate', true);
+        await expect(control).toHaveCSS('background-color', selected);
+        await capture(theme, 'no-mixed');
+        await summary.click();
+        await advanced.selectOption('');
+        await summary.click();
       }
     });
   }
+
+  test('touching the label toggles only FO and stays out of Discussion and Config', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      const page = await context.newPage();
+      await boot(page, fixtures());
+      const quick = page.getByRole('checkbox', { name: 'FO Dashboard', exact: true });
+      const control = quick.locator('..');
+      const label = await control.boundingBox();
+      const position = { x: label.width - 6, y: label.height / 2 };
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await control.tap({ position });
+        await expect(quick).toBeChecked();
+        expect(await ids(page)).toEqual(['TEST-1', 'TEST-3']);
+        await control.tap({ position });
+        await expect(quick).not.toBeChecked();
+        expect(await ids(page)).toEqual(['TEST-1', 'TEST-2', 'TEST-3', 'TEST-4']);
+      }
+      for (const tab of ['#topicsTab', '#configTab']) {
+        await page.locator(tab).tap();
+        await expect(control).toBeHidden();
+      }
+      await page.locator('#ticketsTab').tap();
+      await expect(control).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
 });
 
 test.describe('shared configuration', () => {

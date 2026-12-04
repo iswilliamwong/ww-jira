@@ -222,7 +222,9 @@ to reveal tickets marked done by the shared config. The Action owner filter supp
 tickets. When filters are active, ticket membership stays fixed during edits.
 Change, reset, or re-apply filters to recalculate it.
 
-Search, status, Jira Project, Action owner, FO Dashboard and EDD month filters stay visible.
+Search, status, Jira Project, Action owner and EDD month filters stay visible.
+The outlined **FO Dashboard** checkbox sits at the far right, before **More filters**,
+and stays right-aligned when the filters wrap. A tinted background marks an active FO filter.
 Check **FO Dashboard** for Y tickets; uncheck it to remove only the FO restriction.
 The checkbox shares the saved **FO Dashboard: All / Yes / No** filter in
 **More filters**. Selecting **No** there shows a mixed checkbox; checking it
