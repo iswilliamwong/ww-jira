@@ -4119,6 +4119,68 @@ test.describe('Jira switch benchmark', () => {
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('compact grips reorder by touch and keyboard without expanding cards', async ({ page }) => {
+    const { errors } = await boot(page, [ticket(1), ticket(2), ticket(3), ticket(1, { prefix: 'OTHER' })], {
+      state: { discussionTopics: [topic('a'), topic('b'), topic('c')] },
+    });
+    const cdp = await page.context().newCDPSession(page);
+    async function drag(from, to, end = 'touchEnd') {
+      await from.scrollIntoViewIfNeeded();
+      await to.scrollIntoViewIfNeeded();
+      const start = await from.boundingBox(), target = await to.boundingBox();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start.x + start.width / 2, y: start.y + start.height / 2 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: target.x + target.width / 2, y: target.y + target.height - 4 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] });
+    }
+    const grip = target => target.locator('.mobile-order-handle');
+    await drag(grip(row(page, 'TEST-1')), row(page, 'TEST-3'));
+    expect(await ids(page)).toEqual(['OTHER-1', 'TEST-2', 'TEST-3', 'TEST-1']);
+    await expect(grip(row(page, 'TEST-1'))).toBeFocused();
+    await expect(row(page, 'TEST-1').locator('.mobile-card-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await grip(row(page, 'TEST-1')).press('ArrowUp');
+    expect(await ids(page)).toEqual(['OTHER-1', 'TEST-2', 'TEST-1', 'TEST-3']);
+    await expect(grip(row(page, 'TEST-1'))).toBeFocused();
+    await drag(grip(row(page, 'TEST-1')), row(page, 'OTHER-1'));
+    expect(await ids(page)).toEqual(['OTHER-1', 'TEST-2', 'TEST-1', 'TEST-3']);
+    await expect(page.locator('#toast')).toContainText('same Jira Project');
+    await drag(grip(row(page, 'TEST-1')), row(page, 'TEST-3'), 'touchCancel');
+    expect(await ids(page)).toEqual(['OTHER-1', 'TEST-2', 'TEST-1', 'TEST-3']);
+    await expect(page.locator('.order-dragging, .drop-before, .drop-after')).toHaveCount(0);
+    await page.locator('#topicsTab').tap();
+    await drag(grip(topicRow(page, 'a')), topicRow(page, 'c'));
+    expect(await topicIds(page)).toEqual(['b', 'c', 'a']);
+    await expect(topicRow(page, 'a').locator('.mobile-card-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await page.reload();
+    await page.locator('#topicsTab').tap();
+    expect(await topicIds(page)).toEqual(['b', 'c', 'a']);
+    await page.locator('#ticketsTab').tap();
+    expect(await ids(page)).toEqual(['OTHER-1', 'TEST-2', 'TEST-1', 'TEST-3']);
+    expect(errors).toEqual([]);
+  });
+
+  test('compact grip scrolling and cancellation keep filtered positions intact', async ({ page }) => {
+    const tickets = Array.from({ length: 30 }, (_, index) =>
+      ticket(index + 1, { desc: index % 2 ? 'hidden' : 'visible' }));
+    await boot(page, tickets);
+    await page.locator('#search').fill('visible');
+    const first = row(page, 'TEST-1'), grip = first.locator('.mobile-order-handle');
+    await grip.scrollIntoViewIfNeeded();
+    const box = await grip.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 22, y: box.y + 24 }] });
+    const before = await page.evaluate(() => window.scrollY);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + 22, y: 830 }] });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 50);
+    await page.keyboard.press('Escape');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('.order-dragging, .drop-before, .drop-after')).toHaveCount(0);
+    expect(await ids(page)).toEqual(tickets.filter((_, index) => index % 2 === 0).map(item => 'TEST-' + item.num));
+    await grip.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.locator('#search').fill('');
+    expect(await ids(page)).toEqual(['TEST-3', 'TEST-2', 'TEST-1', ...tickets.slice(3).map(item => 'TEST-' + item.num)]);
+  });
+
   test('mobile cards start compact and expand independently without changing desktop', async ({ page }) => {
     await boot(page, [ticket(1), ticket(2)], { state: { discussionTopics: [topic('a', { color: 'blue' }), topic('b')] } });
     const first = row(page, 'TEST-1'), second = row(page, 'TEST-2');
