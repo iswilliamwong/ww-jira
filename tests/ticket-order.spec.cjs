@@ -116,6 +116,8 @@ test.describe('two-direction GitHub sync', () => {
   const download = page => page.getByRole('button', { name: 'Replace with GitHub data', exact: true });
   const status = page => page.locator('#githubSyncState');
   const edit = async (page, text) => {
+    const summary = row(page, 'TEST-1').locator('.mobile-card-toggle');
+    if (await summary.isVisible() && await summary.getAttribute('aria-expanded') === 'false') await summary.click();
     const input = row(page, 'TEST-1').locator('[data-field="remarks"]');
     await input.fill(text);
     await input.blur();
@@ -2100,9 +2102,12 @@ test.describe('discussion canvas', () => {
     await page.locator('#saveTopic').click();
     expect((await saved(page)).discussionCanvas.positions.slice(0, 2)).toEqual(before);
     await page.locator('#topicListView').click();
+    await topicRow(page, 'b').locator('.mobile-card-toggle').click();
     await topicRow(page, 'b').locator('[data-topic-field="title"]').fill('');
+    await topicRow(page, 'b').locator('.mobile-card-toggle').click();
     await page.locator('#topicCanvasView').click();
     await card(page, 'b').getByRole('button', { name: 'Fix draft in List' }).click();
+    await expect(topicRow(page, 'b').locator('[data-topic-field="title"]')).toBeVisible();
     await expect(topicRow(page, 'b').locator('[data-topic-field="title"]')).toHaveValue('');
     expect((await saved(page)).topicDrafts).toEqual([{ topicId: 'b', field: 'title', value: '' }]);
     await topicRow(page, 'b').locator('[data-topic-field="title"]').fill('Fixed');
@@ -3318,6 +3323,7 @@ test.describe('discussion canvas', () => {
         await page.locator('#topicListView').click();
         await expect(page.locator('#removeCanvasArrow')).toBeHidden();
         await page.screenshot({ path: testInfo.outputPath('palette-list-' + width + '-' + scheme + '.png'), fullPage: true });
+        if (width < 600) await topicRow(page, 'a').locator('.mobile-card-toggle').click();
         await topicRow(page, 'a').locator('.topic-color-trigger').click();
         await expect(page.getByRole('dialog', { name: 'Topic color', exact: true })).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('topic-palette-' + width + '-' + scheme + '.png') });
@@ -3532,6 +3538,9 @@ test.describe('discussion topic color', () => {
         priority: 'P2', remarks: 'Keep the marker separate from status and priority.' })).concat(topic('neutral'));
       await boot(page, [], { state: { discussionTopics: topics } });
       await page.locator('#topicsTab').click();
+      if (width === 390) {
+        for (const toggle of await page.locator('#topicsBody .mobile-card-toggle').all()) await toggle.click();
+      }
       const palette = await openPalette(page, 'blue');
       for (const scheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme: scheme });
@@ -3873,6 +3882,7 @@ test.describe('bounded long text', () => {
         await page.locator(discussion ? '#topicsTab' : '#ticketsTab').click();
         const targetRow = discussion ? topicRow(page, 'a') : row(page, 'TEST-1');
         const shortRow = discussion ? topicRow(page, 'b') : row(page, 'TEST-2');
+        if (width === 390) await targetRow.locator('.mobile-card-toggle').click();
         await expect(shortRow.locator('.long-text-toggle:visible')).toHaveCount(0);
         for (const field of [discussion ? 'title' : 'desc', 'remarks']) {
           const control = targetRow.locator(`[data-${discussion ? 'topic-field' : 'field'}="${field}"]`);
@@ -3927,6 +3937,7 @@ test.describe('bounded long text', () => {
       for (const discussion of [false, true]) {
         await page.locator(discussion ? '#topicsTab' : '#ticketsTab').click();
         const targetRow = discussion ? topicRow(page, 'a') : row(page, 'TEST-1');
+        if (width === 390) await targetRow.locator('.mobile-card-toggle').click();
         await expect(targetRow.locator('.long-text-toggle[aria-expanded="false"]')).toHaveCount(2);
         for (const field of [discussion ? 'title' : 'desc', 'remarks']) {
           const control = targetRow.locator(`[data-${discussion ? 'topic-field' : 'field'}="${field}"]`);
@@ -3949,6 +3960,7 @@ test.describe('bounded long text', () => {
     await toggle.click();
     await checkHeight(description, true);
     await page.setViewportSize({ width: 320, height: 568 });
+    await row(page, 'TEST-1').locator('.mobile-card-toggle').click();
     await checkHeight(description, true);
     const expandedPageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(await description.evaluate(element => element.getBoundingClientRect().right <= innerWidth)).toBe(true);
@@ -3959,6 +3971,7 @@ test.describe('bounded long text', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await page.locator('#topicsTab').click();
     const title = topicRow(page, 'a').locator('[data-topic-field="title"]');
+    await topicRow(page, 'a').locator('.mobile-card-toggle').click();
     const draft = '\n'.repeat(120);
     await title.fill(draft);
     await topicMove(page, 'a', 'down').click();
@@ -3968,6 +3981,7 @@ test.describe('bounded long text', () => {
     expect((await saved(page)).topicDrafts).toEqual([{ topicId: 'a', field: 'title', value: draft }]);
     await page.reload();
     await page.locator('#topicsTab').click();
+    await topicRow(page, 'a').locator('.mobile-card-toggle').click();
     await expect(title).toHaveValue(draft);
     await checkHeight(title);
   });
@@ -4015,12 +4029,14 @@ test.describe('bounded long text', () => {
     await page.locator('#configTab').click();
     await page.setViewportSize({ width: 390, height: 568 });
     await page.locator('#ticketsTab').click();
+    await row(page, 'TEST-1').locator('.mobile-card-toggle').click();
     await checkHeight(description, true);
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(row(page, 'TEST-2').locator('.long-text-toggle:visible')).toHaveCount(0);
     expect(await description.evaluate(control => control.getBoundingClientRect().right <= innerWidth)).toBe(true);
     await page.locator('#topicsTab').click();
     const title = topicRow(page, 'a').locator('[data-topic-field="title"]');
+    await topicRow(page, 'a').locator('.mobile-card-toggle').click();
     await checkHeight(title);
     await title.locator('..').getByRole('button').click();
     await page.locator('#configTab').click();
@@ -4103,6 +4119,39 @@ test.describe('Jira switch benchmark', () => {
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('mobile cards start compact and expand independently without changing desktop', async ({ page }) => {
+    await boot(page, [ticket(1), ticket(2)], { state: { discussionTopics: [topic('a', { color: 'blue' }), topic('b')] } });
+    const first = row(page, 'TEST-1'), second = row(page, 'TEST-2');
+    const toggle = first.locator('.mobile-card-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toContainText('TEST-1');
+    await expect(toggle).toContainText('Fixture ticket 1');
+    await expect(first.locator('[data-field="desc"]')).toBeHidden();
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await first.locator('[data-field="desc"]').fill('Updated description');
+    await expect(toggle).toContainText('Updated description');
+    await expect(second.locator('[data-field="desc"]')).toBeHidden();
+    await page.locator('#topicsTab').tap();
+    const topicToggle = topicRow(page, 'a').locator('.mobile-card-toggle');
+    await expect(topicToggle).toContainText('Topic a');
+    await expect(topicToggle).toHaveAttribute('data-topic-color', 'blue');
+    await expect(topicRow(page, 'a').locator('[data-topic-field="title"]')).toBeHidden();
+    await topicToggle.tap();
+    await expect(topicRow(page, 'a').locator('[data-topic-field="title"]')).toBeVisible();
+    await page.locator('#ticketsTab').tap();
+    await expect(first.locator('[data-field="desc"]')).toBeVisible();
+    await toggle.tap();
+    await expect(first.locator('[data-field="desc"]')).toBeHidden();
+    await page.setViewportSize({ width: 1400, height: 1000 });
+    await expect(first.locator('[data-field="desc"]')).toBeVisible();
+    await expect(toggle).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(first.locator('[data-field="desc"]')).toBeHidden();
+    await page.reload();
+    await expect(row(page, 'TEST-1').locator('.mobile-card-toggle')).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('long-text disclosure controls are touch-sized and toggle all four fields', async ({ page }) => {
     const text = 'Editable long text\n'.repeat(100);
     await boot(page, [ticket(1, { desc: text, remarks: text })], {
@@ -4111,6 +4160,7 @@ test.describe('touch', () => {
     for (const discussion of [false, true]) {
       await page.locator(discussion ? '#topicsTab' : '#ticketsTab').tap();
       const target = discussion ? topicRow(page, 'a') : row(page, 'TEST-1');
+      await target.locator('.mobile-card-toggle').tap();
       for (const toggle of await target.locator('.long-text-toggle').all()) {
         const box = await toggle.boundingBox();
         expect(box.width).toBeGreaterThanOrEqual(44);
@@ -4125,6 +4175,7 @@ test.describe('touch', () => {
 
   test('touch buttons move tickets with adequate targets and without horizontal overflow', async ({ page }, testInfo) => {
     const { errors } = await boot(page, [ticket(1), ticket(2)]);
+    await row(page, 'TEST-1').locator('.mobile-card-toggle').tap();
     const button = move(page, 'TEST-1', 'down');
     const box = await button.boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(44);
@@ -4142,6 +4193,7 @@ test.describe('touch', () => {
       topic('a', { project: 'ALPHA' }), topic('b', { project: 'BETA' }),
     ] } });
     await page.locator('#topicsTab').click();
+    await topicRow(page, 'a').locator('.mobile-card-toggle').tap();
     const button = topicMove(page, 'a', 'down');
     const box = await button.boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(44);
