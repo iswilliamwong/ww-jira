@@ -27,7 +27,8 @@ While connected, the sync panel shows just two direction buttons:
 | GitHub changed, or both changed independently | Download; unsynced browser edits require confirmation and recovery copy | Disabled to protect GitHub changes |
 | Checking, offline, unknown, or invalid discussion drafts | Disabled; see status | Disabled; see status |
 
-The comparison includes tickets, discussions, owners, config and shared order,
+The comparison includes tickets, discussions, owners, config, shared order and
+the discussion canvas (positions, groups and arrows),
 not just timestamps or file SHA. Equivalent content with a new SHA does not
 create a false conflict or an unnecessary upload. Uploads still use the latest
 safe SHA and stop if GitHub changes between checking and writing.
@@ -103,7 +104,9 @@ backed up and auto-synced just like ticket edits. A conflicting GitHub revision
 stops writes; loading GitHub updates keeps the local config in the downloadable
 recovery copy.
 
-Shared config uses **snapshot version 5** and **JSON backup version 7**.
+Shared config was introduced in snapshot version 5 and JSON backup version 7.
+The current tracker writes **snapshot version 6** and **JSON backup version 8**
+to protect the additional shared canvas data.
 Refresh old tabs and offline HTML copies before using the feature. Older
 trackers reject the new snapshots; do not import new backups into old trackers,
 whose JSON importers may not understand config.
@@ -147,11 +150,15 @@ keyboard. Escape cancels a drag. When filters are active, only visible topics
 exchange positions and hidden topics keep their slots. New topics appear last;
 editing, deleting or converting a topic keeps the remaining order.
 
-Choose **Actions → Color** for a topic marker: Blue, Purple, Teal, Green, Orange,
-Pink, or **No color**. Only the title area is tinted, in both light and dark
-themes; color is independent of Status, Priority, Last review and topic order.
-The named radio choices work with Tab, arrow keys and Space; Escape closes the
-palette. The title's accessible description and hover text identify its color.
+Click or right-click the topic's **Color** button to select Blue, Purple, Teal,
+Green, Orange, Pink, or **No color** directly. In Canvas, right-clicking the
+non-editable title or top strip also opens the palette. Text editors, selected
+text, links and the rest of the page retain their native context menus.
+**Actions → Color** remains available. Named radio choices work with Tab,
+arrow keys and Space; Escape closes the palette and returns focus. Clicking
+outside also dismisses it. The button works with touch and keyboard, without
+right-click. The list title area and canvas card are tinted in both themes;
+color is independent of Status, Priority, Last review, order and position.
 
 Topic color is an optional `color` field containing a lowercase palette name.
 **No color** removes that field, and topics without it remain neutral. Invalid
@@ -161,11 +168,70 @@ and is retained in the original topic history when converted to a ticket.
 Importing the same topic ID with different content (including color) still
 reports a conflict rather than silently replacing it.
 
-Snapshot version **5** and JSON backup version **7** are unchanged: the preceding
-config-aware tracker preserves extra topic fields on load, edits, sync, backup
-and conversion, even though it does not display the marker. Older pre-config
-trackers remain subject to the version restrictions above. Refresh existing tabs
-and offline HTML copies to see and edit colors.
+Color itself remains an optional topic field, readable from earlier formats.
+The canvas requires the newer formats described below. Refresh existing tabs
+and offline HTML copies before sharing canvas data.
+
+### Freeform canvas
+
+Choose **List / Canvas** within Discussion. List retains its inline editors and
+reorder controls. Canvas shows bounded title/remarks previews; **Edit** opens
+the same full topic editor, and **Actions** retains conversion and deletion.
+Invalid list drafts remain recoverable and offer **Fix draft in List**.
+
+Drag a card's **Move** handle with mouse or touch; the rest of the surface stays
+available for scrolling and text selection. With a keyboard, focus **Move**,
+press Space or Enter to pick up, then use arrow keys (20px steps; Shift: 100px).
+Enter or Space saves; Escape cancels. Losing pointer capture, cancelling a
+touch, switching views or losing window focus also cancels. Previews are not
+saved or uploaded until the move finishes.
+
+**+ Group** creates a named frame below the existing content and focuses its
+name. Drag a card into a frame to join it, or outside to leave. Alternatively,
+choose a group under the card's **Actions**; **No group** places it in a free
+spot outside frames. The group grows as needed when cards are assigned through
+the menu. A group's Move handle moves all members, including filtered-out
+topics. **Remove group** keeps its topics and their positions. Groups are not
+nested, and do not change a topic's Jira Project or Status.
+
+Under **Actions → Arrow to**, choose a destination topic and **Add arrow**.
+Outgoing connections have named **Remove arrow** buttons in the same menu.
+Arrows follow their endpoints, including group moves. Deleting or converting a
+topic removes its position and incident arrows; converted topic history and
+color remain on the ticket. Filtering hides a connection if either endpoint is
+hidden, without deleting it. Connectors use simple right-angle routes, not
+obstacle avoidance; overlapping cards or other frames may obscure a route.
+
+The canvas scrolls inside the page, including on narrow screens. It is not an
+infinite whiteboard: no zoom, nested groups or freehand drawing. Coordinates
+are integer CSS pixels within an 8000 × 8000 surface. A 300 × 256 card's origin
+is bounded to x=0–7700 and y=0–7744; frames and their members must fit within
+the surface. The viewport expands with the layout, up to these bounds.
+First opening Canvas assigns and saves stable free positions for all topics,
+including filtered-out topics. New topics take free spots; filtering, editing,
+list reordering, deleting and switching views never rearrange other cards.
+List/Canvas preference is browser-only.
+
+Positions, named frames, membership and directed arrows are in the shared
+`discussionCanvas` object (`positions`, `groups`, `arrows`). They use the same
+three-second automatic upload, two-direction GitHub comparison, SHA conflict
+protection, browser recovery and JSON backup/import flow as topics. This is
+shared snapshot sync, not real-time collaborative editing.
+
+Snapshot **6** and backup **8** require a valid canvas object. Missing or
+malformed new-format data, non-integer/out-of-bounds coordinates, duplicate
+IDs/edges, invalid membership and dangling references are rejected atomically;
+they do not silently reset positions. Earlier snapshots 1–5 and backups 1–7
+remain readable, with an empty canvas until positions are assigned. Imports
+merge non-conflicting canvas records and reject different positions or frames
+with the same identity without modifying local data. Restore a conflicting
+backup in an empty tracker or resolve the conflict explicitly first.
+
+**Update every tab and offline HTML copy before using shared canvas data.**
+The preceding tracker rejects snapshot 6 and backup 8, preventing it from
+silently dropping the top-level canvas. Do not lower version numbers to work
+around that protection. Older pre-config importers may not check new backup
+versions: never import these backups into them.
 
 The topic order is included in browser recovery, GitHub sync and JSON backups.
 When importing a JSON backup, its topics are restored in their saved relative
@@ -250,6 +316,13 @@ unsaved edits, option order propagation, and owner order import/sync/recovery.
 Topic color checks cover assignment/reset, keyboard selection, both themes'
 contrast and desktop/mobile layouts, legacy field preservation, malformed data,
 reload, backup/import, conversion history, autosync and conflict recovery.
+Canvas checks use synthetic fixtures for direct context menus and native
+editing, view switching, bounded long content, mouse/touch/keyboard movement
+and cancellation, group membership/movement/removal, arrow CRUD and cleanup,
+independent filtering/list order, reload, shared sync, backups/import/conflict
+recovery and atomic malformed-data rejection. Screenshots cover desktop/mobile
+light and dark themes. Touch input is Chromium-emulated, not physical-device
+or Safari verification.
 Sync checks cover both direction buttons, equivalent content, local/remote edits,
 three-second automatic uploads, conflicts and stale-SHA races, in-flight edits,
 offline/check failures, connection/disconnection, confirmation cancellation,

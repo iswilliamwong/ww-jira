@@ -899,7 +899,7 @@ test.describe('shared configuration', () => {
     await importTickets(page, backup);
     expect((await saved(page)).config).toEqual(local.config);
     await page.locator('#resetBrowserData').click();
-    expect((await saved(page)).config).toEqual(remote.state.config);
+    await expect.poll(async () => (await saved(page)).config).toEqual(remote.state.config);
     expect((await saved(page)).tickets.map(item => item.manualOrder)).toEqual([1, 0]);
   });
 
@@ -1470,7 +1470,7 @@ test('keyboard reorder preserves hidden slots, other projects and browser recove
   expect(await ids(page)).toEqual(['OTHER-4', 'TEST-3', 'TEST-1']);
   await expect(move(page, 'TEST-3', 'drag')).toBeFocused();
   const state = await saved(page);
-  expect(state.version).toBe(5);
+  expect(state.version).toBe(6);
   expect(state.tickets.map(t => [t.num, t.manualOrder])).toEqual([['1', 2], ['2', 1], ['3', 0], ['4', undefined]]);
   expect(state.tickets.every(t => t.lastReview === '')).toBe(true);
   await page.reload();
@@ -1591,7 +1591,7 @@ test('JSON order round-trips and malformed order is rejected without partial imp
   await page.locator('#exportJsonBtn').click();
   const download = await downloadPromise;
   const data = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
-  expect(data.version).toBe(7);
+  expect(data.version).toBe(8);
   expect(data.tickets.map(t => t.manualOrder)).toEqual([1, 0]);
   for (const invalid of [-1, 1.5, '0', null, Number.MAX_SAFE_INTEGER + 1]) {
     await importTickets(page, { tickets: [ticket(3), ticket(4, { manualOrder: invalid })] });
@@ -1612,7 +1612,7 @@ test('GitHub sync sends shared order and another device loads it', async ({ page
   await expect.poll(() => remote.writes.length).toBe(1);
   await expect(page.locator('#githubSyncState')).toHaveText('Synced');
   expect(remote.writes[0].sha).toBe('fixture-sha');
-  expect(remote.state.version).toBe(5);
+  expect(remote.state.version).toBe(6);
   expect(remote.state.tickets.map(t => t.manualOrder)).toEqual([0, 2, 1]);
   const secondDevice = await browser.newContext();
   try {
@@ -1670,7 +1670,7 @@ test('reset from GitHub retains shared order in recovery', async ({ page }) => {
   await page.locator('#resetBrowserData').click();
   await expect(page.locator('#githubSyncState')).toHaveText('Synced');
   expect(await ids(page)).toEqual(['TEST-2', 'TEST-1']);
-  expect((await saved(page)).version).toBe(5);
+  expect((await saved(page)).version).toBe(6);
   await page.reload();
   expect(await ids(page)).toEqual(['TEST-2', 'TEST-1']);
   expect(remote.writes).toHaveLength(0);
@@ -1685,6 +1685,398 @@ test('malformed remote order cannot replace valid local tickets', async ({ page 
   await page.locator('#connectGithub').click();
   await expect(page.locator('#githubStatusDetail')).toContainText('Could not connect: Invalid saved tracker state');
   expect(await ids(page)).toEqual(['TEST-1']);
+});
+
+test.describe('discussion canvas', () => {
+  const card = (page, id) => page.locator('.canvas-card[data-topic="' + id + '"]');
+  const handle = (page, id) => card(page, id).locator('[data-canvas-move]');
+  const position = async (page, id) => (await saved(page)).discussionCanvas.positions.find(p => p.topicId === id);
+  const emptyCanvas = () => ({ positions: [], groups: [], arrows: [] });
+  const layout = () => ({
+    positions: [{ topicId: 'a', x: 40, y: 80, groupId: 'g' }, { topicId: 'b', x: 356, y: 80, groupId: 'g' },
+      { topicId: 'c', x: 740, y: 80 }],
+    groups: [{ id: 'g', title: 'Planning', x: 24, y: 24, width: 648, height: 360 }],
+    arrows: [{ from: 'a', to: 'c' }],
+  });
+  async function canvas(page) {
+    await page.locator('#topicsTab').click();
+    await page.locator('#topicCanvasView').click();
+  }
+  async function actions(page, id) {
+    await card(page, id).locator('.topic-actions').evaluate(menu => { menu.open = true; });
+    return card(page, id).locator('.topic-actions');
+  }
+  async function keyMove(page, target, key, finish = 'Enter') {
+    await target.focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press(key);
+    await page.keyboard.press(finish);
+  }
+  async function exportBackup(page) {
+    await page.locator('#managementTools').evaluate(element => { element.open = true; });
+    const download = page.waitForEvent('download');
+    await page.locator('#exportJsonBtn').click();
+    return JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
+  }
+
+  test('direct color menu preserves native editing, supports keyboard, reset, dismissal and viewport edges', async ({ page }) => {
+    const { errors } = await boot(page, [], { state: { discussionTopics: [topic('a')] } });
+    await page.locator('#topicsTab').click();
+    const title = topicRow(page, 'a').locator('textarea').first();
+    await title.fill('An edited topic');
+    const native = await title.evaluate(input => !input.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    expect(native).toBe(false);
+    await expect(page.locator('#topicColorPopup')).not.toBeVisible();
+    const trigger = topicRow(page, 'a').locator('.topic-color-trigger');
+    await trigger.click({ button: 'right' });
+    await expect(page.locator('#topicColorPopup')).toBeVisible();
+    await page.locator('#topicColorPopup').getByRole('radio', { name: 'Teal', exact: true }).check();
+    expect((await saved(page)).discussionTopics[0]).toMatchObject({ title: 'An edited topic', color: 'teal' });
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await trigger.press('Enter');
+    await page.locator('#topicColorPopup').getByRole('radio', { name: 'No color', exact: true }).check();
+    await page.locator('#topicSearch').click();
+    await expect(page.locator('#topicColorPopup')).not.toBeVisible();
+    expect((await saved(page)).discussionTopics[0]).not.toHaveProperty('color');
+    await canvas(page);
+    await card(page, 'a').locator('h3').click({ button: 'right' });
+    await expect(page.locator('#topicColorPopup')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await card(page, 'a').locator('h3').evaluate(element => {
+      const selection = window.getSelection(); selection.selectAllChildren(element);
+    });
+    expect(await card(page, 'a').locator('h3').evaluate(element =>
+      element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))).toBe(true);
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    await page.setViewportSize({ width: 390, height: 600 });
+    await card(page, 'a').locator('.topic-color-trigger').scrollIntoViewIfNeeded();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await card(page, 'a').locator('.topic-color-trigger').dispatchEvent('contextmenu', { clientX: 389, clientY: 599 });
+    const bounds = await page.locator('#topicColorPopup').boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(600);
+    expect(errors).toEqual([]);
+  });
+
+  test('mouse and keyboard movement persist independently of list order, filter membership, status and edits', async ({ page }) => {
+    const topics = [topic('b', { project: 'BETA' }), topic('a'), topic('c')];
+    const { errors } = await boot(page, [], { state: { discussionTopics: topics } });
+    await canvas(page);
+    const before = (await saved(page)).discussionCanvas;
+    const origin = await position(page, 'a');
+    const box = await handle(page, 'a').boundingBox();
+    await page.mouse.move(box.x + 8, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 108, box.y + 68, { steps: 5 });
+    // The drag preview is not persisted or auto-uploaded.
+    expect((await saved(page)).discussionCanvas).toEqual(before);
+    await page.mouse.up();
+    expect(await position(page, 'a')).toEqual({ ...origin, x: origin.x + 100, y: origin.y + 60 });
+    await keyMove(page, handle(page, 'a'), 'ArrowRight', 'Escape');
+    expect((await position(page, 'a')).x).toBe(origin.x + 100);
+    await keyMove(page, handle(page, 'a'), 'Shift+ArrowDown');
+    expect((await position(page, 'a')).y).toBe(origin.y + 160);
+    expect((await saved(page)).discussionTopics).toEqual(topics);
+    const arranged = (await saved(page)).discussionCanvas;
+    await page.locator('#topicProjectFilter').selectOption('project:BETA');
+    await expect(page.locator('.canvas-card')).toHaveCount(1);
+    expect((await saved(page)).discussionCanvas).toEqual(arranged);
+    await page.locator('#topicListView').click();
+    await page.locator('#topicProjectFilter').selectOption('');
+    expect(await topicIds(page)).toEqual(['b', 'a', 'c']);
+    await topicRow(page, 'a').locator('[data-topic-field="remarks"]').fill('List editing still works');
+    await topicRow(page, 'a').locator('[data-topic-field="remarks"]').blur();
+    await page.locator('#topicCanvasView').click();
+    await expect(card(page, 'a').locator('.canvas-remarks')).toHaveText('List editing still works');
+    await card(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('#topicTitle').fill('Edited in modal');
+    await page.locator('#saveTopic').click();
+    await expect(card(page, 'a').locator('h3')).toHaveText('Edited in modal');
+    expect((await saved(page)).discussionCanvas).toEqual(arranged);
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.locator('#topicsTab').click();
+    await expect(page.locator('#canvasViewport')).toBeVisible();
+    expect((await saved(page)).discussionCanvas).toEqual(arranged);
+    expect(errors).toEqual([]);
+  });
+
+  test('touch drag, pointer cancellation and keyboard coordinate bounds', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await boot(page, [], { state: { discussionTopics: [topic('a')],
+        discussionCanvas: { ...emptyCanvas(), positions: [{ topicId: 'a', x: 0, y: 0 }] } } });
+      await canvas(page);
+      await handle(page, 'a').scrollIntoViewIfNeeded();
+      const box = await handle(page, 'a').boundingBox();
+      const client = await context.newCDPSession(page);
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 12, y: box.y + 12 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + 52, y: box.y + 62 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(await position(page, 'a')).toMatchObject({ x: 40, y: 50 });
+      const moved = await position(page, 'a');
+      const nextBox = await handle(page, 'a').boundingBox();
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: nextBox.x + 12, y: nextBox.y + 12 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: nextBox.x + 62, y: nextBox.y + 72 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      expect(await position(page, 'a')).toEqual(moved);
+      await keyMove(page, handle(page, 'a'), 'Shift+ArrowLeft');
+      await keyMove(page, handle(page, 'a'), 'Shift+ArrowUp');
+      expect(await position(page, 'a')).toMatchObject({ x: 0, y: 0 });
+      await expect(card(page, 'a').locator('.topic-color-trigger')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    } finally { await context.close(); }
+  });
+
+  test('group movement includes filtered members, arrows follow, and membership/removal never deletes topics', async ({ page }) => {
+    const topics = [topic('a'), topic('b', { project: 'BETA' }), topic('c')];
+    const { errors } = await boot(page, [], { state: { discussionTopics: topics, discussionCanvas: layout() } });
+    await canvas(page);
+    const arrow = page.locator('#canvasArrows path[data-from]');
+    const originalPath = await arrow.getAttribute('d');
+    await keyMove(page, page.locator('[data-canvas-move="group"]'), 'ArrowDown');
+    expect((await position(page, 'a')).y).toBe(100);
+    expect((await position(page, 'b')).y).toBe(100);
+    expect(await arrow.getAttribute('d')).not.toBe(originalPath);
+    const after = (await saved(page)).discussionCanvas;
+    await keyMove(page, page.locator('[data-canvas-move="group"]'), 'ArrowDown', 'Escape');
+    expect((await saved(page)).discussionCanvas).toEqual(after);
+    await page.locator('#topicProjectFilter').selectOption('project:ALPHA');
+    await keyMove(page, page.locator('[data-canvas-move="group"]'), 'ArrowDown');
+    expect((await position(page, 'b')).y).toBe(120);
+    let menu = await actions(page, 'a');
+    await menu.getByLabel('Group for Topic a', { exact: true }).selectOption('');
+    expect(await position(page, 'a')).not.toHaveProperty('groupId');
+    menu = await actions(page, 'a');
+    await menu.getByLabel('Group for Topic a', { exact: true }).selectOption('g');
+    expect((await position(page, 'a')).groupId).toBe('g');
+    await page.locator('.canvas-group input').fill('Delivery');
+    await page.locator('.canvas-group input').press('Tab');
+    expect((await saved(page)).discussionCanvas.groups[0].title).toBe('Delivery');
+    await page.locator('.canvas-group').getByRole('button', { name: 'Remove group' }).click();
+    expect((await saved(page)).discussionCanvas.groups).toEqual([]);
+    expect((await saved(page)).discussionTopics).toEqual(topics);
+    expect((await saved(page)).discussionCanvas.positions.every(p => !p.groupId)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test('new groups, dropping into/out of frames, arrow CRUD and deletion/conversion clean references', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a', { color: 'pink' }), topic('b'), topic('c')] } });
+    await canvas(page);
+    await page.locator('#addCanvasGroup').click();
+    await expect(page.locator('.canvas-group input')).toBeFocused();
+    await page.locator('.canvas-group input').fill('Release');
+    await page.locator('.canvas-group input').press('Tab');
+    const group = (await saved(page)).discussionCanvas.groups[0];
+    let menu = await actions(page, 'a');
+    await menu.getByLabel('Group for Topic a').selectOption(group.id);
+    const joined = await position(page, 'a');
+    await handle(page, 'a').focus();
+    await page.keyboard.press('Space');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowUp');
+    await page.keyboard.press('Enter');
+    expect(await position(page, 'a')).not.toHaveProperty('groupId');
+    // Re-enter the frame using the same movement surface, without changing list data.
+    await handle(page, 'a').focus();
+    await page.keyboard.press('Space');
+    for (let i = 0; i < Math.round(joined.y / 20); i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    expect((await position(page, 'a')).groupId).toBe(group.id);
+    menu = await actions(page, 'a');
+    await menu.getByLabel('Arrow destination for Topic a').selectOption('b');
+    await menu.getByRole('button', { name: 'Add arrow', exact: true }).click();
+    expect((await saved(page)).discussionCanvas.arrows).toEqual([{ from: 'a', to: 'b' }]);
+    menu = await actions(page, 'a');
+    await menu.getByRole('button', { name: 'Remove arrow to Topic b' }).click();
+    expect((await saved(page)).discussionCanvas.arrows).toEqual([]);
+    menu = await actions(page, 'a');
+    await menu.getByLabel('Arrow destination for Topic a').selectOption('b');
+    await menu.getByRole('button', { name: 'Add arrow', exact: true }).click();
+    menu = await actions(page, 'b');
+    await menu.getByRole('button', { name: 'Delete', exact: true }).click();
+    expect((await saved(page)).discussionCanvas.arrows).toEqual([]);
+    expect((await saved(page)).discussionCanvas.positions.some(p => p.topicId === 'b')).toBe(false);
+    menu = await actions(page, 'a');
+    await menu.getByRole('button', { name: 'Convert to Jira' }).click();
+    await page.locator('#convertId').fill('TEST-12');
+    await page.locator('#confirmConvert').click();
+    const final = await saved(page);
+    expect(final.tickets[0].discussionTopic.color).toBe('pink');
+    expect(final.discussionCanvas.positions.map(p => p.topicId)).toEqual(['c']);
+  });
+
+  test('new/removed topics and long text preserve positions and invalid list drafts stay recoverable', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a', { title: 'Long '.repeat(300), remarks: 'Remark\n'.repeat(200) }), topic('b')] } });
+    await canvas(page);
+    const before = (await saved(page)).discussionCanvas.positions;
+    expect(await card(page, 'a').evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await card(page, 'a').evaluate(element => {
+      const meta = element.querySelector('.canvas-meta');
+      return element.scrollHeight <= element.clientHeight && meta.getBoundingClientRect().height >= 16;
+    })).toBe(true);
+    await page.locator('#addTopic').click();
+    await page.locator('#topicTitle').fill('New topic');
+    await page.locator('#saveTopic').click();
+    expect((await saved(page)).discussionCanvas.positions.slice(0, 2)).toEqual(before);
+    await page.locator('#topicListView').click();
+    await topicRow(page, 'b').locator('[data-topic-field="title"]').fill('');
+    await page.locator('#topicCanvasView').click();
+    await card(page, 'b').getByRole('button', { name: 'Fix draft in List' }).click();
+    await expect(topicRow(page, 'b').locator('[data-topic-field="title"]')).toHaveValue('');
+    expect((await saved(page)).topicDrafts).toEqual([{ topicId: 'b', field: 'title', value: '' }]);
+    await topicRow(page, 'b').locator('[data-topic-field="title"]').fill('Fixed');
+    await page.locator('#topicCanvasView').click();
+    expect((await saved(page)).discussionCanvas.positions.slice(0, 2)).toEqual(before);
+  });
+
+  test('shared positions/groups/arrows autosync, reload, backup/import and conflict recovery are lossless', async ({ page, browser }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time }); await page.clock.pauseAt(time);
+    const state = snapshot([], { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() });
+    const { remote, errors } = await boot(page, [], { state, github: true, remote: { state: structuredClone(state) } });
+    await connect(page);
+    await canvas(page);
+    await keyMove(page, handle(page, 'c'), 'ArrowDown');
+    await page.clock.runFor(3000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    const shared = structuredClone(remote.state);
+    expect(shared.version).toBe(6);
+    const backup = await exportBackup(page);
+    expect(backup.version).toBe(8);
+    const context = await browser.newContext();
+    try {
+      const second = await context.newPage();
+      await boot(second, [], { github: true, remote: { state: shared } });
+      await connect(second);
+      expect((await saved(second)).discussionCanvas).toEqual(shared.discussionCanvas);
+      await second.reload();
+      await canvas(second);
+      expect((await saved(second)).discussionCanvas).toEqual(shared.discussionCanvas);
+      const freshContext = await browser.newContext();
+      try {
+        const fresh = await freshContext.newPage();
+        await boot(fresh, []);
+        await importTickets(fresh, backup);
+        expect((await saved(fresh)).discussionCanvas).toEqual(shared.discussionCanvas);
+      } finally { await freshContext.close(); }
+    } finally { await context.close(); }
+    await keyMove(page, handle(page, 'c'), 'ArrowDown');
+    const local = (await saved(page)).discussionCanvas;
+    remote.state.discussionCanvas.groups[0].title = 'Other device';
+    remote.sha = 'other-device-canvas';
+    await page.clock.runFor(3000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Conflict');
+    expect(remote.writes).toHaveLength(1);
+    await page.locator('#loadGithubUpdates').click();
+    await expect.poll(async () => (await saved(page)).discussionCanvas.groups[0].title).toBe('Other device');
+    const recoveries = await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('_conflict_backup_'))
+      .map(key => JSON.parse(localStorage.getItem(key))));
+    expect(recoveries.at(-1).discussionCanvas).toEqual(local);
+    await githubOptions(page);
+    const download = page.waitForEvent('download');
+    await page.locator('#exportConflictBackup').click();
+    const recovery = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
+    expect(recovery.discussionCanvas).toEqual(local);
+    expect(recovery.version).toBe(8);
+    expect(errors).toEqual([]);
+  });
+
+  test('malformed canvas data and import conflicts fail atomically without losing recovery', async ({ page, browser }) => {
+    const topics = [topic('a'), topic('b'), topic('c')];
+    await boot(page, [], { state: { discussionTopics: topics, discussionCanvas: layout() } });
+    await canvas(page);
+    await keyMove(page, handle(page, 'c'), 'ArrowDown');
+    const before = await saved(page);
+    const invalid = [null, {}, { ...emptyCanvas(), positions: [{ topicId: 'missing', x: 0, y: 0 }] },
+      ...[-1, 8000, 1.5, '40', null].map(x => ({ ...layout(), positions: [{ topicId: 'a', x, y: 80 }] })),
+      { ...layout(), positions: [{ topicId: 'a', x: 0, y: 0, groupId: 'g' }] },
+      { ...layout(), groups: [...layout().groups, ...layout().groups] },
+      { ...layout(), arrows: [{ from: 'a', to: 'a' }] },
+      { ...layout(), arrows: [{ from: 'a', to: 'missing' }] },
+      { ...layout(), arrows: [layout().arrows[0], layout().arrows[0]] }];
+    for (const discussionCanvas of invalid) {
+      await importTickets(page, { ...before, version: 8, discussionCanvas });
+      await expect(page.locator('#toast')).toContainText(/Invalid (discussion canvas|canvas)/);
+      expect(await saved(page)).toEqual(before);
+      await page.locator('#cancelImport').click();
+    }
+    await importTickets(page, { ...before, version: 8, discussionCanvas: {
+      ...layout(), positions: layout().positions.map(p => p.topicId === 'c' ? { ...p, x: 760 } : p)
+    } });
+    await expect(page.locator('#toast')).toContainText('conflict');
+    expect(await saved(page)).toEqual(before);
+    const context = await browser.newContext();
+    try {
+      const bad = await context.newPage();
+      const corrupt = { ...before, discussionCanvas: null };
+      await boot(bad, [], { state: corrupt });
+      await expect(bad.locator('#htmlSaveStatus')).toContainText('Invalid discussion canvas');
+      expect(await saved(bad)).toEqual(corrupt);
+      await bad.evaluate(key => localStorage.removeItem(key), recoveryKey);
+      const remotePage = await context.newPage();
+      await boot(remotePage, [], { github: true, remote: { state: corrupt } });
+      await remotePage.locator('#managementTools').evaluate(el => { el.open = true; });
+      await remotePage.locator('#githubPanel').evaluate(el => { el.open = true; });
+      await remotePage.locator('#githubToken').fill('fixture-token-not-real');
+      await remotePage.locator('#connectGithub').click();
+      await expect(remotePage.locator('#githubStatusDetail')).toContainText('Invalid discussion canvas');
+    } finally { await context.close(); }
+  });
+
+  test('maximum canvas coordinates clamp keyboard movement and remain importable', async ({ page, browser }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a')],
+      discussionCanvas: { ...emptyCanvas(), positions: [{ topicId: 'a', x: 7690, y: 7734 }] } } });
+    await canvas(page);
+    await keyMove(page, handle(page, 'a'), 'Shift+ArrowRight');
+    await keyMove(page, handle(page, 'a'), 'Shift+ArrowDown');
+    expect(await position(page, 'a')).toEqual({ topicId: 'a', x: 7700, y: 7744 });
+    const backup = await exportBackup(page);
+    const context = await browser.newContext();
+    try {
+      const fresh = await context.newPage();
+      await boot(fresh, []);
+      await importTickets(fresh, backup);
+      expect(await position(fresh, 'a')).toEqual({ topicId: 'a', x: 7700, y: 7744 });
+      await importTickets(fresh, { ...backup, discussionCanvas: {
+        ...emptyCanvas(), positions: [{ topicId: 'a', x: 7701, y: 7744 }]
+      } });
+      await expect(fresh.locator('#toast')).toContainText('Invalid canvas position');
+      expect(await position(fresh, 'a')).toEqual({ topicId: 'a', x: 7700, y: 7744 });
+    } finally { await context.close(); }
+  });
+
+  for (const scheme of ['light', 'dark']) {
+    for (const width of [1400, 390]) {
+      test('visual canvas ' + width + ' ' + scheme, async ({ page }, testInfo) => {
+        await page.setViewportSize({ width, height: 1000 });
+        await page.emulateMedia({ colorScheme: scheme });
+        const topics = [
+          topic('a', { title: 'Review onboarding flow', color: 'green', remarks: 'Confirm copy and validation with the team.' }),
+          topic('b', { title: 'Resolve access requirements', color: 'purple', priority: 'P1', remarks: 'Capture the decision before implementation.' }),
+          topic('c', { title: 'Prepare release checklist', color: 'orange', remarks: 'Depends on the agreed onboarding approach.' }),
+        ];
+        const { errors } = await boot(page, [], { state: { discussionTopics: topics, discussionCanvas: layout() } });
+        await canvas(page);
+        await expect(page.locator('.canvas-card')).toHaveCount(3);
+        const metrics = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth > innerWidth,
+          cards: [...document.querySelectorAll('.canvas-card')].map(el => ({ height: el.clientHeight, content: el.scrollHeight })),
+          scroll: getComputedStyle(document.getElementById('canvasViewport')).overflowX,
+        }));
+        expect(metrics.overflow).toBe(false);
+        expect(metrics.scroll).toBe('auto');
+        metrics.cards.forEach(value => expect(value.content).toBeLessThanOrEqual(value.height));
+        await page.mouse.move(0, 0);
+        await page.screenshot({ path: testInfo.outputPath('canvas-' + width + '-' + scheme + '.png'), fullPage: true });
+        expect(errors).toEqual([]);
+      });
+    }
+  }
 });
 
 test.describe('discussion topic color', () => {
@@ -1764,8 +2156,8 @@ test.describe('discussion topic color', () => {
       await expect(longTitle).toHaveAttribute('aria-expanded', 'true');
     }
     const backup = await exportBackup(page);
-    expect(backup.version).toBe(7);
-    expect((await saved(page)).version).toBe(5);
+    expect(backup.version).toBe(8);
+    expect((await saved(page)).version).toBe(6);
     expect(backup.discussionTopics).toEqual(topics.slice(1));
     expect(backup.tickets[0].discussionTopic).toEqual({ ...topics[0], title: 'Edited title' });
     expect(backup.tickets[0]).not.toHaveProperty('color');
@@ -2093,7 +2485,7 @@ test.describe('discussion topic order', () => {
     await expect.poll(() => remote.writes.length).toBe(1);
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
     expect(remote.writes[0].sha).toBe('fixture-sha');
-    expect(remote.state.version).toBe(5);
+    expect(remote.state.version).toBe(6);
     expect(remote.state.discussionTopics.map(item => [item.id, item.project]))
       .toEqual([['a', 'ALPHA'], ['c', ''], ['b', 'BETA']]);
     const secondDevice = await browser.newContext();
