@@ -17,12 +17,13 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
 3. While connected, edits are backed up in the browser and automatically synced
    to GitHub in 45-second batches while changes are pending. The first pending
    edit starts the interval; continued typing does not restart it.
-   **Browser → GitHub** uploads immediately without waiting for the next batch.
+   **Upload to GitHub** uploads immediately without waiting for the next batch.
    Use **Backup JSON** for a separate backup.
 
-While connected, the sync panel shows just two direction buttons:
+While connected, the sync panel shows two actions with download/upload icons.
+**Download from GitHub** loads remote data into this browser; it does not export a file.
 
-| Compared content | GitHub → browser | Browser → GitHub |
+| Compared content | Download from GitHub | Upload to GitHub |
 | --- | --- | --- |
 | Same | Dimmed | Dimmed |
 | Only browser changed | Download, with confirmation and recovery copy | Upload now (also automatic in 45-second batches) |
@@ -48,7 +49,7 @@ before acting. No background check replaces browser data.
 **Connection & recovery** keeps token preferences, **Check for updates**,
 **Disconnect**, **Download local recovery**, and the destructive reset out of the
 main button row. After an unknown/failed check, use **Check for updates** to retry.
-Invalid discussion drafts must be fixed first. Ordinary **GitHub → browser**
+Invalid discussion drafts must be fixed first. Ordinary **Download from GitHub**
 never deletes existing recovery copies. Cancelling a replacement keeps browser
 data and an existing connection, and pauses automatic uploads until you choose
 an available upload or download action.

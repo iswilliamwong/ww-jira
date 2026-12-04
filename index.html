@@ -173,7 +173,12 @@
   #managementTools > .toolbar-group { margin-bottom: 12px; }
   #githubPanel { margin-bottom: 12px; }
   #githubDirections, #githubCredentials { display: flex; flex-wrap: wrap; gap: 8px; }
-  #githubDirections .btn { min-height: 44px; }
+  #githubDirections { min-width: 0; max-width: 100%; }
+  #githubDirections .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    min-height: 44px; max-width: 100%; white-space: normal; text-align: left;
+  }
+  #githubDirections .ui-icon { width: 16px; height: 16px; flex: 0 0 16px; }
   #githubOptions { flex-basis: 100%; min-width: 0; }
   #githubCredentials .search { min-width: 0; max-width: 100%; }
   .danger-zone {
@@ -1004,8 +1009,8 @@
   <summary>GitHub sync</summary>
   <div class="toolbar-group" role="group" aria-label="GitHub sync">
   <div id="githubDirections" class="hidden">
-  <button class="btn" id="loadGithubUpdates" aria-describedby="githubStatus" disabled>GitHub &rarr; browser</button>
-  <button class="btn" id="syncGithub" aria-describedby="githubStatus" disabled>Browser &rarr; GitHub</button>
+  <button class="btn" id="loadGithubUpdates" aria-describedby="githubStatus" disabled><span>Download from GitHub</span></button>
+  <button class="btn" id="syncGithub" aria-describedby="githubStatus" disabled><span>Upload to GitHub</span></button>
   </div>
   <details class="toolbar-disclosure" id="githubOptions" open>
   <summary>Connection &amp; recovery</summary>
@@ -2139,10 +2144,10 @@
       recoveryNeedsRepair ? 'Repair browser recovery data or use Connection & recovery to reset it.' : '',
       connected && !navigator.onLine ? 'Reconnect to the internet to compare and sync.' :
         connected && !known && !githubBusy ? 'Use Connection & recovery > Check for updates to retry.' : '',
-      connected && githubAutoPaused && !syncError && !githubCheckError ? 'Automatic sync is paused; retry Browser → GitHub.' : '',
+      connected && githubAutoPaused && !syncError && !githubCheckError ? 'Automatic sync is paused; retry Upload to GitHub.' : '',
       connected && known && dirty && !githubBusy && !githubAutoPaused && !githubRemoteChanged &&
         !topicDrafts.length && !recoveryNeedsRepair ?
-        'Changes upload in 45-second batches. Browser → GitHub uploads now.' : '',
+        'Changes upload in 45-second batches. Upload to GitHub uploads now.' : '',
       !connected && !githubBusy ? 'Connect to compare with GitHub.' : ''
     ].filter(Boolean).join(' ');
     detail.classList.toggle('hidden', !detail.textContent);
@@ -2278,7 +2283,7 @@
       const remote = await fetchGithubState();
       compareGithubState(remote);
       if (!githubRemoteChanged && (syncError.includes('GitHub has newer version') || syncError.includes('HTTP 409'))) {
-        syncError = 'Previous sync paused; retry Browser → GitHub.';
+        syncError = 'Previous sync paused; retry Upload to GitHub.';
       }
     } catch (error) {
       githubRemoteContent = null;
@@ -2288,6 +2293,8 @@
     }
   }
   document.getElementById('checkGithubUpdates').addEventListener('click', checkGithubUpdates);
+  document.getElementById('loadGithubUpdates').prepend(createUiIcon('download'));
+  document.getElementById('syncGithub').prepend(createUiIcon('upload'));
   document.getElementById('loadGithubUpdates').addEventListener('click', () => connectGithub(githubToken, true));
   document.getElementById('githubPanel').addEventListener('toggle', event => {
     if (event.target.open) checkGithubUpdates();
@@ -2387,7 +2394,7 @@
         if (!confirm('This browser has unsynced changes that differ from GitHub.\n\nOK: load GitHub data and keep a browser recovery copy of the current data. Export a JSON backup first if needed.\nCancel: keep the current data.')) {
           if (!download) { githubToken = ''; githubSha = ''; }
           githubAutoPaused = true;
-          syncError = 'Local changes kept. Automatic upload paused; choose Browser → GitHub when available, or use Backup JSON to reconcile.';
+          syncError = 'Local changes kept. Automatic upload paused; choose Upload to GitHub when available, or use Backup JSON to reconcile.';
           return;
         }
         localStorage.setItem(SYNC_KEY + '_conflict_backup_' + new Date().toISOString(), JSON.stringify(snapshot()));
@@ -2461,7 +2468,7 @@
       const remote = await fetchGithubState();
       compareGithubState(remote);
       if (githubRemoteChanged) {
-        throw new Error('GitHub has newer version; local changes unsynced. Nothing was overwritten. Use GitHub → browser to reconcile; upload is paused.');
+        throw new Error('GitHub has newer version; local changes unsynced. Nothing was overwritten. Use Download from GitHub to reconcile; upload is paused.');
       }
       if (syncContent() === githubRemoteContent) return;
       if (topicDrafts.length) return;
@@ -2870,6 +2877,8 @@
       resize: 'M8 20L20 8 M14 20l6-6',
       chevron: 'M9 5l7 7-7 7',
       pencil: 'M4 16l-1 5 5-1L20 8l-4-4Z M14 6l4 4',
+      download: 'M12 3v12 M7 10l5 5 5-5 M4 15v6h16v-6',
+      upload: 'M12 15V3 M7 8l5-5 5 5 M4 15v6h16v-6',
     };
     path.setAttribute('d', paths[name]);
     svg.append(path);

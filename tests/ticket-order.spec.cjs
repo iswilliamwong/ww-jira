@@ -112,8 +112,8 @@ async function addOption(page, value) {
 const configRow = (page, value) => page.locator('.config-row[data-option="' + value + '"]');
 
 test.describe('two-direction GitHub sync', () => {
-  const upload = page => page.locator('#syncGithub');
-  const download = page => page.locator('#loadGithubUpdates');
+  const upload = page => page.getByRole('button', { name: 'Upload to GitHub', exact: true });
+  const download = page => page.getByRole('button', { name: 'Download from GitHub', exact: true });
   const status = page => page.locator('#githubSyncState');
   const edit = async (page, text) => {
     const input = row(page, 'TEST-1').locator('[data-field="remarks"]');
@@ -282,6 +282,10 @@ test.describe('two-direction GitHub sync', () => {
     await download(page).click();
     await expect(status(page)).toHaveText('Synced');
     expect((await saved(page)).tickets[0].remarks).toBe('Newer before download');
+    for (const control of [download(page), upload(page)]) {
+      await expect(control).toBeDisabled();
+      await expect(control.locator('svg')).toHaveCount(1);
+    }
     remote.state.tickets[0].remarks = 'Changed while away';
     remote.sha = 'changed-while-away';
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -539,19 +543,32 @@ test.describe('two-direction GitHub sync', () => {
     expect(remote.writes).toHaveLength(0);
   });
 
-  for (const width of [1400, 390]) {
+  for (const width of [1400, 390, 320]) {
     test(width + 'px connected layout exposes just two direction buttons and keyboard-accessible options', async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      await page.setViewportSize({ width, height: width <= 390 ? 844 : 1000 });
       await boot(page, [ticket(1)], { github: true });
       await connect(page);
-      await expect(page.locator('#githubPanel button:visible')).toHaveText(['GitHub → browser', 'Browser → GitHub']);
-      await edit(page, 'Enable directions');
+      await expect(page.locator('#githubPanel button:visible')).toHaveText(['Download from GitHub', 'Upload to GitHub']);
       for (const control of [download(page), upload(page)]) {
+        await expect(control).toBeDisabled();
+        await expect(control.locator('svg')).toHaveCount(1);
+        await expect(control.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+      }
+      await edit(page, 'Enable directions');
+      await page.locator('#githubPanel > summary').focus();
+      for (const control of [download(page), upload(page)]) {
+        await expect(control.locator('svg')).toBeVisible();
         const rect = await control.boundingBox();
         expect(rect.x).toBeGreaterThanOrEqual(0);
         expect(rect.x + rect.width).toBeLessThanOrEqual(width);
         expect(rect.height).toBeGreaterThanOrEqual(44);
+        expect(await control.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
+        await page.keyboard.press('Tab');
+        await expect(control).toBeFocused();
+        expect(await control.evaluate(button => getComputedStyle(button).outlineStyle)).toBe('solid');
       }
+      expect(await download(page).locator('path').getAttribute('d'))
+        .not.toBe(await upload(page).locator('path').getAttribute('d'));
       const summary = page.locator('#githubOptions > summary');
       await summary.focus();
       await page.keyboard.press('Enter');
@@ -563,8 +580,60 @@ test.describe('two-direction GitHub sync', () => {
         await page.emulateMedia({ colorScheme });
         await page.locator('#githubPanel').screenshot({ path: testInfo.outputPath('sync-' + colorScheme + '.png') });
       }
+      await page.locator('#githubDirections').evaluate(element => { element.style.zoom = '2'; });
+      for (const control of [download(page), upload(page)]) {
+        const rect = await control.boundingBox();
+        expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+        expect(await control.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
+      }
+      await page.locator('#githubDirections').evaluate(element => { element.style.zoom = ''; });
+      await upload(page).click();
+      await expect(status(page)).toHaveText('Synced');
+      for (const control of [download(page), upload(page)]) {
+        await expect(control).toBeDisabled();
+        await expect(control.locator('svg')).toHaveCount(1);
+      }
     });
   }
+
+  test('touching the tray icons transfers data in the labeled direction', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      const page = await context.newPage();
+      const { remote, errors } = await boot(page, [ticket(1)], { github: true });
+      const files = [];
+      page.on('download', file => files.push(file.suggestedFilename()));
+      const tapIcon = async control => {
+        await control.scrollIntoViewIfNeeded();
+        const button = await control.boundingBox();
+        const icon = await control.locator('svg').boundingBox();
+        await control.tap({ position: {
+          x: icon.x + icon.width / 2 - button.x,
+          y: icon.y + icon.height / 2 - button.y,
+        } });
+      };
+      await connect(page);
+      await edit(page, 'Touch upload');
+      await tapIcon(upload(page));
+      await expect(status(page)).toHaveText('Synced');
+      expect(remote.state.tickets[0].remarks).toBe('Touch upload');
+      remote.state.tickets[0].remarks = 'Touch download';
+      remote.sha = 'touch-remote';
+      await checkGithub(page);
+      await tapIcon(download(page));
+      await expect(status(page)).toHaveText('Synced');
+      expect((await saved(page)).tickets[0].remarks).toBe('Touch download');
+      expect(remote.writes).toHaveLength(1);
+      expect(files).toEqual([]);
+      for (const control of [download(page), upload(page)]) {
+        await expect(control).toBeDisabled();
+        await expect(control.locator('svg')).toBeVisible();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 });
 
 test.describe('FO dashboard quick filter', () => {
