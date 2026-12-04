@@ -666,7 +666,7 @@ test.describe('shared configuration', () => {
     await page.locator('#topicStatusFilter').selectOption('Review');
     await expect(page.locator('#topicsBody tr')).toHaveCount(1);
     const newTopic = (await saved(page)).discussionTopics.find(item => item.title === 'New configured topic');
-    await topicRow(page, newTopic.id).locator('.topic-actions summary').click();
+    await topicRow(page, newTopic.id).locator('.topic-actions > summary').click();
     await topicRow(page, newTopic.id).getByRole('button', { name: 'Convert to Jira', exact: true }).click();
     await page.locator('#convertId').fill('TEST-3');
     await page.locator('#confirmConvert').click();
@@ -1169,7 +1169,7 @@ test.describe('configuration ordering', () => {
     }
     for (const editing of [false, true]) {
       if (editing) {
-        await topicRow(page, 'a').locator('.topic-actions summary').click();
+        await topicRow(page, 'a').locator('.topic-actions > summary').click();
         await topicRow(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
       } else await page.locator('#addTopic').click();
       expect(await selectValues(page, '#topicStatus')).toEqual(topicStatuses);
@@ -1178,7 +1178,7 @@ test.describe('configuration ordering', () => {
       await expect(page.locator('#topicStatus')).toHaveValue('Under discussion');
       await page.locator('#cancelTopic').click();
     }
-    await topicRow(page, 'a').locator('.topic-actions summary').click();
+    await topicRow(page, 'a').locator('.topic-actions > summary').click();
     await topicRow(page, 'a').getByRole('button', { name: 'Convert to Jira', exact: true }).click();
     await page.locator('#convertId').fill('TEST-9');
     await page.locator('#confirmConvert').click();
@@ -1594,6 +1594,252 @@ test('malformed remote order cannot replace valid local tickets', async ({ page 
   expect(await ids(page)).toEqual(['TEST-1']);
 });
 
+test.describe('discussion topic color', () => {
+  const colors = ['blue', 'purple', 'teal', 'green', 'orange', 'pink'];
+  const names = ['Blue', 'Purple', 'Teal', 'Green', 'Orange', 'Pink'];
+  async function openPalette(page, id) {
+    const target = topicRow(page, id);
+    await target.locator('.topic-actions > summary').click();
+    await target.locator('.topic-color-menu > summary').click();
+    return target.getByRole('radiogroup', { name: 'Topic color' });
+  }
+  async function exportBackup(page) {
+    await page.locator('#managementTools').evaluate(element => { element.open = true; });
+    const download = page.waitForEvent('download');
+    await page.locator('#exportJsonBtn').click();
+    return JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
+  }
+
+  test('keyboard assignment and reset change only color, retain drafts and filters, and survive reload', async ({ page }) => {
+    const topics = [topic('a', { priority: 'P1', lastReview: '2026-01-15' }), topic('b', { project: 'BETA' })];
+    const { errors } = await boot(page, [], { state: { discussionTopics: topics } });
+    await page.locator('#topicsTab').click();
+    await expect(topicRow(page, 'a').locator('.topic-color-menu')).not.toBeVisible();
+    await page.locator('#topicProjectFilter').selectOption('project:ALPHA');
+    const title = topicRow(page, 'a').locator('[data-topic-field="title"]');
+    await title.fill('');
+    const palette = await openPalette(page, 'a');
+    const none = palette.getByRole('radio', { name: 'No color', exact: true });
+    await none.focus();
+    await page.keyboard.press('Space');
+    for (let index = 0; index < colors.length; index++) {
+      await page.keyboard.press('ArrowDown');
+      await expect(palette.getByRole('radio', { name: names[index], exact: true })).toBeChecked();
+      await expect(title).toHaveAttribute('aria-description', 'Topic color: ' + names[index]);
+      const state = await saved(page);
+      expect(state.discussionTopics).toEqual([{ ...topics[0], color: colors[index] }, topics[1]]);
+      expect(state.topicDrafts).toEqual([{ topicId: 'a', field: 'title', value: '' }]);
+      expect(await topicIds(page)).toEqual(['a']);
+    }
+    await page.keyboard.press('Escape');
+    await expect(topicRow(page, 'a').locator('.topic-color-menu > summary')).toBeFocused();
+    await expect(palette).not.toBeVisible();
+    await title.fill(topics[0].title);
+    await title.blur();
+    await page.reload();
+    await page.locator('#topicsTab').click();
+    await expect(title).toHaveAttribute('aria-description', 'Topic color: Pink');
+    const reopened = await openPalette(page, 'a');
+    await reopened.getByRole('radio', { name: 'No color', exact: true }).check();
+    expect((await saved(page)).discussionTopics).toEqual(topics);
+    await expect(topicRow(page, 'a').locator('.topic-title [data-topic-color]')).toHaveCount(0);
+    await page.reload();
+    expect((await saved(page)).discussionTopics).toEqual(topics);
+    expect(errors).toEqual([]);
+  });
+
+  test('editing, conversion, backup and import preserve live colors and original topic history', async ({ page, browser }) => {
+    const topics = [topic('a', { color: 'purple', priority: 'P1' }),
+      topic('b', { color: 'teal', title: Array(8).fill('Long topic title').join('\n') }), topic('c')];
+    await boot(page, [], { state: { discussionTopics: topics } });
+    await page.locator('#topicsTab').click();
+    await topicRow(page, 'a').locator('.topic-actions > summary').click();
+    await topicRow(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('#topicTitle').fill('Edited title');
+    await page.locator('#saveTopic').click();
+    expect((await saved(page)).discussionTopics[0]).toEqual({ ...topics[0], title: 'Edited title' });
+    await topicRow(page, 'a').locator('.topic-actions > summary').click();
+    await topicRow(page, 'a').getByRole('button', { name: 'Convert to Jira', exact: true }).click();
+    await page.locator('#convertId').fill('TEST-8');
+    await page.locator('#confirmConvert').click();
+    const longTitle = topicRow(page, 'b').locator('.topic-title .long-text-toggle');
+    await longTitle.click();
+    const palette = await openPalette(page, 'b');
+    for (const name of ['Pink', 'No color', 'Teal']) {
+      await palette.getByRole('radio', { name, exact: true }).check();
+      await expect(longTitle).toHaveText('Collapse');
+      await expect(longTitle).toHaveAttribute('aria-expanded', 'true');
+    }
+    const backup = await exportBackup(page);
+    expect(backup.version).toBe(7);
+    expect((await saved(page)).version).toBe(5);
+    expect(backup.discussionTopics).toEqual(topics.slice(1));
+    expect(backup.tickets[0].discussionTopic).toEqual({ ...topics[0], title: 'Edited title' });
+    expect(backup.tickets[0]).not.toHaveProperty('color');
+    const context = await browser.newContext();
+    try {
+      const fresh = await context.newPage();
+      await boot(fresh, []);
+      await importTickets(fresh, backup);
+      await fresh.reload();
+      await fresh.locator('#topicsTab').click();
+      expect((await saved(fresh)).tickets).toEqual(backup.tickets);
+      expect((await saved(fresh)).discussionTopics).toEqual(backup.discussionTopics);
+      await expect(topicRow(fresh, 'b').locator('[data-topic-field="title"]'))
+        .toHaveAttribute('aria-description', 'Topic color: Teal');
+    } finally { await context.close(); }
+  });
+
+  test('color-only edits autosync, load on another device, and survive conflict recovery and reset sync', async ({ page, browser }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
+    const topics = [topic('a'), topic('b', { priority: 'P2' })];
+    const { remote } = await boot(page, [], { github: true, state: { discussionTopics: topics },
+      remote: { state: snapshot([], { discussionTopics: topics }) } });
+    await connect(page);
+    await page.locator('#topicsTab').click();
+    const palette = await openPalette(page, 'a');
+    await palette.getByRole('radio', { name: 'Blue', exact: true }).check();
+    await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
+    await page.clock.runFor(3000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    expect(remote.state.discussionTopics).toEqual([{ ...topics[0], color: 'blue' }, topics[1]]);
+    const context = await browser.newContext();
+    try {
+      const second = await context.newPage();
+      await boot(second, [], { github: true, remote: { state: remote.state } });
+      await connect(second);
+      await second.locator('#topicsTab').click();
+      await expect(topicRow(second, 'a').locator('[data-topic-field="title"]'))
+        .toHaveAttribute('aria-description', 'Topic color: Blue');
+    } finally { await context.close(); }
+    await palette.getByRole('radio', { name: 'Pink', exact: true }).check();
+    remote.state.discussionTopics[0].color = 'orange';
+    remote.sha = 'fixture-other-device';
+    await page.clock.runFor(3000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Conflict');
+    expect(remote.writes).toHaveLength(1);
+    await page.locator('#loadGithubUpdates').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect((await saved(page)).discussionTopics).toEqual([{ ...topics[0], color: 'orange' }, topics[1]]);
+    await githubOptions(page);
+    const download = page.waitForEvent('download');
+    await page.locator('#exportConflictBackup').click();
+    const recovery = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
+    expect(recovery.discussionTopics).toEqual([{ ...topics[0], color: 'pink' }, topics[1]]);
+    const reset = await openPalette(page, 'a');
+    await reset.getByRole('radio', { name: 'No color', exact: true }).check();
+    await page.clock.runFor(3000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.state.discussionTopics).toEqual(topics);
+  });
+
+  test('malformed live/history colors and color-only import conflicts are rejected atomically', async ({ page }) => {
+    const topics = [topic('a', { color: 'blue' }), topic('b')];
+    await boot(page, [ticket(1)], { state: { discussionTopics: topics } });
+    const before = await saved(page);
+    for (const color of ['', null, 2, {}, ['blue'], 'Blue', 'red', 'constructor', '#ffffff']) {
+      for (const history of [false, true]) {
+        const invalid = topic('invalid', { color });
+        await importTickets(page, { tickets: history ? [ticket(2, { discussionTopic: invalid })] : [],
+          discussionTopics: history ? [] : [invalid] });
+        await expect(page.locator('#toast')).toContainText('Invalid topic color');
+        expect(await saved(page)).toEqual(before);
+        await page.locator('#cancelImport').click();
+      }
+    }
+    await importTickets(page, { tickets: [], discussionTopics: [topic('a', { color: 'pink' })] });
+    await expect(page.locator('#toast')).toContainText('already exists with different content');
+    expect(await saved(page)).toEqual(before);
+  });
+
+  test('invalid recovery and remote colors are surfaced without overwriting browser data', async ({ page, browser }) => {
+    const invalid = topic('invalid', { color: 'red' });
+    await boot(page, [], { state: { discussionTopics: [invalid] } });
+    await expect(page.locator('#htmlSaveStatus')).toContainText('Invalid topic color');
+    expect((await saved(page)).discussionTopics).toEqual([invalid]);
+    const context = await browser.newContext();
+    try {
+      const fresh = await context.newPage();
+      await boot(fresh, [], { github: true, state: { discussionTopics: [topic('a')] },
+        remote: { state: snapshot([], { discussionTopics: [invalid] }) } });
+      const before = await saved(fresh);
+      await fresh.locator('#managementTools').evaluate(element => { element.open = true; });
+      await fresh.locator('#githubPanel').evaluate(element => { element.open = true; });
+      await fresh.locator('#githubToken').fill('fixture-token-not-real');
+      await fresh.locator('#connectGithub').click();
+      await expect(fresh.locator('#githubStatusDetail')).toContainText('Invalid topic color');
+      expect(await saved(fresh)).toEqual(before);
+    } finally { await context.close(); }
+  });
+
+  for (const width of [1400, 390]) {
+    test('title-only color contrast, focus and layout at ' + width + 'px in both themes', async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 1000 });
+      const topics = colors.map((color, index) => topic(color, { color, title: names[index] + ' planning topic',
+        priority: 'P2', remarks: 'Keep the marker separate from status and priority.' })).concat(topic('neutral'));
+      await boot(page, [], { state: { discussionTopics: topics } });
+      await page.locator('#topicsTab').click();
+      const palette = await openPalette(page, 'blue');
+      for (const scheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await palette.getByRole('radio', { name: 'Blue', exact: true }).focus();
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowUp');
+        await page.mouse.move(0, 0);
+        const metrics = await page.evaluate(() => {
+          const context = document.createElement('canvas').getContext('2d');
+          const luminance = value => {
+            context.clearRect(0, 0, 1, 1);
+            context.fillStyle = value;
+            context.fillRect(0, 0, 1, 1);
+            return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).map(channel => {
+              const s = channel / 255;
+              return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+            }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+          };
+          const contrast = (a, b) => {
+            const x = luminance(a), y = luminance(b);
+            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+          };
+          const background = getComputedStyle(document.body).backgroundColor;
+          const titleColors = Array.from(document.querySelectorAll('.topic-title .long-text[data-topic-color]'), element => {
+            const style = getComputedStyle(element);
+            const text = getComputedStyle(element.querySelector('textarea'));
+            return { color: element.dataset.topicColor, text: contrast(text.color, style.backgroundColor),
+              marker: contrast(style.borderInlineStartColor, style.backgroundColor),
+              parentBackground: getComputedStyle(element.closest('td')).backgroundColor };
+          });
+          const labels = Array.from(document.querySelectorAll('.topic-color-menu label'), label => ({
+            text: contrast(getComputedStyle(label).color, background), height: label.getBoundingClientRect().height,
+          })).filter(label => label.height > 0);
+          const focus = getComputedStyle(document.activeElement);
+          return { titleColors, labels, focus: contrast(focus.outlineColor, background), outline: focus.outlineStyle,
+            overflow: document.documentElement.scrollWidth > innerWidth };
+        });
+        expect(metrics.overflow).toBe(false);
+        expect(metrics.titleColors).toHaveLength(6);
+        for (const result of metrics.titleColors) {
+          expect(result.text, scheme + ' ' + result.color + ' text').toBeGreaterThanOrEqual(4.5);
+          expect(result.marker, scheme + ' ' + result.color + ' marker').toBeGreaterThanOrEqual(3);
+          expect(result.parentBackground).toBe('rgba(0, 0, 0, 0)');
+        }
+        for (const label of metrics.labels) {
+          expect(label.text).toBeGreaterThanOrEqual(4.5);
+          if (width === 390) expect(label.height).toBeGreaterThanOrEqual(44);
+        }
+        expect(metrics.outline).toBe('solid');
+        expect(metrics.focus).toBeGreaterThanOrEqual(3);
+        await expect(topicRow(page, 'neutral').locator('.topic-title [data-topic-color]')).toHaveCount(0);
+        await page.mouse.move(0, 0);
+        await page.screenshot({ path: testInfo.outputPath('topic-colors-' + width + '-' + scheme + '.png'), fullPage: true });
+      }
+    });
+  }
+});
+
 test.describe('discussion topic order', () => {
   for (const version of [2, 3, 4]) {
     test('version ' + version + ' preserves its existing topic order', async ({ page }, testInfo) => {
@@ -1685,7 +1931,7 @@ test.describe('discussion topic order', () => {
     await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')] } });
     await page.locator('#topicsTab').click();
     await topicMove(page, 'c', 'up').click();
-    await topicRow(page, 'a').locator('.topic-actions summary').click();
+    await topicRow(page, 'a').locator('.topic-actions > summary').click();
     await topicRow(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
     await page.locator('#topicProject').fill('BETA');
     await page.locator('#saveTopic').click();
@@ -1696,9 +1942,9 @@ test.describe('discussion topic order', () => {
     await page.locator('#saveTopic').click();
     const newId = (await topicIds(page))[3];
     expect(await topicIds(page)).toEqual(['a', 'c', 'b', newId]);
-    await topicRow(page, 'c').locator('.topic-actions summary').click();
+    await topicRow(page, 'c').locator('.topic-actions > summary').click();
     await topicRow(page, 'c').getByRole('button', { name: 'Delete', exact: true }).click();
-    await topicRow(page, 'b').locator('.topic-actions summary').click();
+    await topicRow(page, 'b').locator('.topic-actions > summary').click();
     await topicRow(page, 'b').getByRole('button', { name: 'Convert to Jira', exact: true }).click();
     await page.locator('#convertId').fill('ALPHA-10');
     await page.locator('#confirmConvert').click();
