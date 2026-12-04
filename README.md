@@ -206,8 +206,15 @@ group, without changing membership or absorbing ungrouped cards into frames.
 Filtered-out cards leave the selection; zoom keeps it. Selection is local and
 never uploads. There are no batch delete or batch color actions.
 
-**+ Group** creates a named frame below the existing content and focuses its
-name. Drag a card into a frame to join it, or outside to leave. Alternatively,
+With two or more visible cards selected, **Group selected** creates a frame
+around those cards and focuses its name. It preserves their positions unless
+the group title needs room at the top canvas edge; then the selection shifts
+down together by the minimum amount. If it cannot fit, an error leaves all data
+unchanged. Selected cards move out of their previous groups, but those frames
+and unselected members remain; overlapping cards are not automatically added.
+With fewer than two selected cards, **+ Group** creates an empty named frame
+below the existing content and focuses its name.
+Drag a card into a frame to join it, or outside to leave. Alternatively,
 choose a group under the card's **Actions**; **No group** places it in a free
 spot outside frames. The group grows as needed when cards are assigned through
 the menu. A group's four-direction icon moves all members, including filtered-out
@@ -220,12 +227,20 @@ Escape to cancel. Resizing keeps all members and their coordinates, including
 hidden topics. Minimum dimensions are 340 × 320 or larger to contain members;
 the frame must remain inside the canvas. Growing a frame does not add members.
 
-A group's palette icon selects its own six-color tint or **No color**. Group
+A group's chevron collapses it to its name and an expand button at the same
+position. Its cards and their arrows are hidden, and the hidden frame does not
+accept drops. Expanding restores the saved geometry, colors and connections,
+subject to the current filters. Collapse state is saved only in this browser
+by group ID, survives reload and never uploads. Hidden members leave the
+temporary selection and cannot be included by **Group selected**.
+
+A group's palette icon selects its own tint or **No color**: the six topic
+colors plus **Slate**, **Yellow** and **Red**. Topic color choices are unchanged. Group
 color never changes the colors of its topics. It follows the existing shared
 save, sync, backup/import and conflict recovery flow as optional `group.color`,
 without a format-version change; older groups without it are neutral. Refresh
 all existing tabs and offline HTML copies before using group colors: older
-clients can drop this optional field when saving.
+clients can drop this optional field when saving or reject newer color names.
 
 Hover over or select a card to reveal circular connection points on its edges.
 Drag a point onto another card to create a directed arrow. For touch or keyboard,

@@ -660,6 +660,9 @@
   [data-topic-color="green"] { --topic-color: var(--topic-green); }
   [data-topic-color="orange"] { --topic-color: var(--topic-orange); }
   [data-topic-color="pink"] { --topic-color: var(--topic-pink); }
+  [data-topic-color="slate"] { --topic-color: var(--status-neutral); }
+  [data-topic-color="yellow"] { --topic-color: var(--status-amber); }
+  [data-topic-color="red"] { --topic-color: var(--danger); }
   .topic-title .long-text[data-topic-color] {
     border-inline-start: 1px solid var(--topic-color);
     border-radius: var(--radius-sm);
@@ -802,6 +805,13 @@
   }
   .canvas-resize.canvas-moving { cursor: nwse-resize; }
   .canvas-group-header .btn { white-space: nowrap; }
+  .canvas-group-header .canvas-group-icon {
+    display: inline-grid; place-items: center; flex: 0 0 32px; width: 32px; min-height: 32px; padding: 4px;
+  }
+  .canvas-group-toggle[aria-expanded="true"] .ui-icon { transform: rotate(90deg); }
+  .canvas-group.canvas-collapsed { padding: 0; }
+  .canvas-collapsed .canvas-group-header { height: 100%; padding: 0 8px; }
+  .canvas-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .canvas-group:has(.canvas-moving) { outline: 2px solid var(--view-accent); }
   #canvasArrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; color: var(--view-accent); }
   .canvas-arrow-hit { pointer-events: stroke; stroke: transparent; stroke-width: 20; fill: none; cursor: pointer; outline: none; }
@@ -815,6 +825,7 @@
     .canvas-port { width: 44px; height: 44px; }
     .canvas-arrow-hit { stroke-width: 44; }
     .canvas-select, .canvas-resize { width: 44px; height: 44px; }
+    .canvas-group-header .canvas-group-icon { flex-basis: 44px; width: 44px; min-height: 44px; }
     #topicCanvasViewPanel.canvas-expanded { inset: 6px; padding: 8px; }
   }
 
@@ -1345,6 +1356,7 @@
   let DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
   let TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
   const TOPIC_COLORS = { blue: 'Blue', purple: 'Purple', teal: 'Teal', green: 'Green', orange: 'Orange', pink: 'Pink' };
+  const GROUP_COLORS = { ...TOPIC_COLORS, slate: 'Slate', yellow: 'Yellow', red: 'Red' };
   const CONFIG_COLORS = {
     Neutral: 'var(--status-neutral)', Blue: 'var(--accent)', Amber: 'var(--status-amber)',
     Orange: 'var(--status-orange)', Purple: 'var(--status-purple)', Teal: 'var(--status-teal)',
@@ -1484,7 +1496,7 @@
       }
       groupIds.add(group.id);
       members.set(group.id, []);
-      if (group.color !== undefined && (typeof group.color !== 'string' || !Object.hasOwn(TOPIC_COLORS, group.color))) {
+      if (group.color !== undefined && (typeof group.color !== 'string' || !Object.hasOwn(GROUP_COLORS, group.color))) {
         throw new Error('Invalid canvas group color');
       }
       return { id: group.id, title: group.title, x: group.x, y: group.y, width: group.width, height: group.height,
@@ -1685,6 +1697,10 @@
         topicView = view.topicView === 'canvas' ? 'canvas' : 'list';
         canvasZoom = typeof view.canvasZoom === 'number' && Number.isFinite(view.canvasZoom) &&
           view.canvasZoom >= 0.25 && view.canvasZoom <= 2 ? view.canvasZoom : 1;
+        collapsedCanvasGroups.clear();
+        if (Array.isArray(view.collapsedCanvasGroups)) {
+          view.collapsedCanvasGroups.filter(id => typeof id === 'string').forEach(id => collapsedCanvasGroups.add(id));
+        }
         searchTerm = typeof filters.searchTerm === 'string' ? filters.searchTerm : '';
         statusFilter = normalizeFilter(filters.statusFilter).filter(value => STATUS_OPTIONS.includes(value));
         prefixFilter = normalizeFilter(filters.prefixFilter);
@@ -2007,6 +2023,7 @@
           collapsed,
           topicView,
           canvasZoom,
+          collapsedCanvasGroups: [...collapsedCanvasGroups],
           hideDoneDefaultApplied: true,
           topicFilters: {
             search: document.getElementById('topicSearch').value,
@@ -2741,7 +2758,7 @@
       if (control.dataset[group ? 'colorGroup' : 'colorTopic'] !== item.id) return;
       if (control instanceof HTMLInputElement) control.checked = control.value === value;
       else {
-        control.setAttribute('aria-label', 'Color for ' + (group ? 'group ' : '') + item.title + ': ' + (TOPIC_COLORS[value] || 'No color'));
+        control.setAttribute('aria-label', 'Color for ' + (group ? 'group ' : '') + item.title + ': ' + ((group ? GROUP_COLORS : TOPIC_COLORS)[value] || 'No color'));
         const swatch = control.querySelector('.topic-color-swatch');
         if (value) swatch.dataset.topicColor = value;
         else delete swatch.dataset.topicColor;
@@ -2767,7 +2784,7 @@
     const palette = document.createElement('div');
     palette.setAttribute('role', 'radiogroup');
     palette.setAttribute('aria-label', group ? 'Group color' : 'Topic color');
-    [['', 'No color'], ...Object.entries(TOPIC_COLORS)].forEach(([value, labelText]) => {
+    [['', 'No color'], ...Object.entries(group ? GROUP_COLORS : TOPIC_COLORS)].forEach(([value, labelText]) => {
       const label = document.createElement('label');
       const radio = document.createElement('input');
       radio.type = 'radio';
@@ -2846,6 +2863,7 @@
       expand: 'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6',
       restore: 'M3 9h6V3 M15 3v6h6 M9 21v-6H3 M21 15h-6v6',
       resize: 'M8 20L20 8 M14 20l6-6',
+      chevron: 'M9 5l7 7-7 7',
     };
     path.setAttribute('d', paths[name]);
     svg.append(path);
@@ -2857,7 +2875,7 @@
     button.type = 'button';
     button.className = 'btn topic-color-trigger';
     button.dataset[group ? 'colorGroup' : 'colorTopic'] = topic.id;
-    button.setAttribute('aria-label', 'Color for ' + (group ? 'group ' : '') + topic.title + ': ' + (TOPIC_COLORS[topic.color] || 'No color'));
+    button.setAttribute('aria-label', 'Color for ' + (group ? 'group ' : '') + topic.title + ': ' + ((group ? GROUP_COLORS : TOPIC_COLORS)[topic.color] || 'No color'));
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-expanded', 'false');
     button.title = group ? 'Select group color' : 'Select color (click or right-click)';
@@ -3140,7 +3158,9 @@
     board.querySelectorAll('.canvas-group').forEach(frame => {
       const group = canvas.groups.find(group => group.id === frame.dataset.group);
       if (group) {
-        for (const [property, value] of Object.entries({ left: group.x, top: group.y, width: group.width, height: group.height })) {
+        const folded = collapsedCanvasGroups.has(group.id);
+        for (const [property, value] of Object.entries({ left: group.x, top: group.y,
+          width: folded ? CARD_WIDTH : group.width, height: folded ? 48 : group.height })) {
           frame.style[property] = value + 'px';
         }
       }
@@ -3169,9 +3189,13 @@
   let canvasMove = null;
   let canvasPan = null;
   const selectedCanvasTopics = new Set();
+  const collapsedCanvasGroups = new Set();
   let canvasExpanded = null;
   let selectedCanvasArrow = null;
   const canvasInteractive = 'button, input, textarea, select, summary, a, [contenteditable="true"], .topic-actions, .canvas-select';
+  function updateCanvasGroupButton() {
+    document.getElementById('addCanvasGroup').textContent = selectedCanvasTopics.size > 1 ? 'Group selected' : '+ Group';
+  }
   function selectCanvasTopic(id, toggle = false) {
     if (id !== null) clearCanvasArrowSelection();
     if (id === null || !toggle) selectedCanvasTopics.clear();
@@ -3184,6 +3208,7 @@
       card.classList.toggle('canvas-selected', selected);
       card.querySelector('.canvas-select input').checked = selected;
     });
+    updateCanvasGroupButton();
     if (id !== null) announceCanvas(selectedCanvasTopics.size + ' topics selected.');
   }
   function clearCanvasArrowSelection() {
@@ -3470,6 +3495,7 @@
     if (move.kind === 'topic' && move.members.length === 1) {
       const position = move.next.positions.find(position => position.topicId === move.id);
       const group = [...move.next.groups].reverse().find(group =>
+        !collapsedCanvasGroups.has(group.id) &&
         position.x + CARD_WIDTH / 2 >= group.x && position.x + CARD_WIDTH / 2 <= group.x + group.width &&
         position.y + CARD_HEIGHT / 2 >= group.y + 48 && position.y + CARD_HEIGHT / 2 <= group.y + group.height);
       if (group) {
@@ -3766,8 +3792,15 @@
   function renderTopicCanvas(visible) {
     const board = document.getElementById('topicCanvas');
     board.replaceChildren();
+    collapsedCanvasGroups.forEach(id => {
+      if (!discussionCanvas.groups.some(group => group.id === id)) collapsedCanvasGroups.delete(id);
+    });
+    const filteredCount = visible.length;
+    visible = visible.filter(topic => !collapsedCanvasGroups.has(
+      discussionCanvas.positions.find(position => position.topicId === topic.id)?.groupId));
     const visibleIds = new Set(visible.map(topic => topic.id));
     selectedCanvasTopics.forEach(id => { if (!visibleIds.has(id)) selectedCanvasTopics.delete(id); });
+    updateCanvasGroupButton();
     if (!ensureCanvasPositions()) {
       const error = document.createElement('p');
       error.className = 'canvas-empty';
@@ -3783,6 +3816,31 @@
       frame.setAttribute('aria-label', 'Group: ' + group.title);
       const header = document.createElement('div');
       header.className = 'canvas-group-header';
+      const folded = collapsedCanvasGroups.has(group.id);
+      frame.classList.toggle('canvas-collapsed', folded);
+      const toggle = canvasButton('', () => {
+        if (collapsedCanvasGroups.has(group.id)) collapsedCanvasGroups.delete(group.id);
+        else collapsedCanvasGroups.add(group.id);
+        renderTopics();
+        saveViewState();
+        [...board.querySelectorAll('.canvas-group')].find(frame => frame.dataset.group === group.id)
+          .querySelector('.canvas-group-toggle').focus({ preventScroll: true });
+      }, 'btn canvas-group-icon canvas-group-toggle');
+      toggle.append(createUiIcon('chevron'));
+      toggle.setAttribute('aria-expanded', String(!folded));
+      toggle.setAttribute('aria-label', (folded ? 'Expand group ' : 'Collapse group ') + group.title);
+      toggle.title = toggle.getAttribute('aria-label');
+      header.append(toggle);
+      if (folded) {
+        const title = document.createElement('span');
+        title.className = 'canvas-group-name';
+        title.textContent = group.title;
+        title.title = group.title;
+        header.append(title);
+        frame.append(header);
+        board.append(frame);
+        continue;
+      }
       const name = document.createElement('input');
       name.value = group.title;
       name.maxLength = 80;
@@ -3795,14 +3853,19 @@
         const input = [...document.querySelectorAll('.canvas-group')].find(frame => frame.dataset.group === group.id).querySelector('input');
         input.focus({ preventScroll: true });
       });
-      const remove = canvasButton('Remove group', () => {
+      const remove = canvasButton('', () => {
         if (!confirm('Remove group "' + group.title + '"? Its topics will stay on the canvas.')) return;
         const next = structuredClone(discussionCanvas);
         next.groups = next.groups.filter(g => g.id !== group.id);
         next.positions.forEach(p => { if (p.groupId === group.id) delete p.groupId; });
         if (commitCanvas(next)) { renderTopics(); document.getElementById('addCanvasGroup').focus(); }
-      });
-      header.append(createCanvasHandle('group', group.id, 'group ' + group.title), name, createColorTrigger(group, true), remove);
+      }, 'btn canvas-group-icon');
+      remove.append(createUiIcon('trash'));
+      remove.setAttribute('aria-label', 'Remove group');
+      remove.title = 'Remove group';
+      const move = createCanvasHandle('group', group.id, 'group ' + group.title);
+      move.classList.add('canvas-group-icon');
+      header.append(move, name, createColorTrigger(group, true), remove);
       frame.append(header, createCanvasHandle('resize', group.id, 'group ' + group.title));
       board.append(frame);
     }
@@ -3922,7 +3985,7 @@
         ...['left', 'right', 'top', 'bottom'].map(side => createCanvasPort(topic, side)));
       board.append(card);
     }
-    if (!visible.length) {
+    if (!visible.length && !filteredCount) {
       const empty = document.createElement('p');
       empty.className = 'canvas-empty';
       empty.textContent = discussionTopics.length ? 'No matching topics. Reset filters to show them.' : 'Add a topic to start arranging your discussion.';
@@ -3937,8 +4000,28 @@
   document.getElementById('addCanvasGroup').addEventListener('click', () => {
     const next = structuredClone(discussionCanvas);
     const id = crypto.randomUUID();
-    const y = Math.max(24, ...next.positions.map(p => p.y + CARD_HEIGHT + 48), ...next.groups.map(g => g.y + g.height + 48));
-    next.groups.push({ id, title: 'New group', x: 24, y, width: 648, height: 608 });
+    const visibleIds = new Set([...document.querySelectorAll('.canvas-card')].map(card => card.dataset.topic));
+    const selected = next.positions.filter(position => selectedCanvasTopics.has(position.topicId) && visibleIds.has(position.topicId));
+    if (selected.length > 1) {
+      const left = Math.min(...selected.map(position => position.x));
+      const top = Math.min(...selected.map(position => position.y));
+      const right = Math.max(...selected.map(position => position.x + CARD_WIDTH));
+      const bottom = Math.max(...selected.map(position => position.y + CARD_HEIGHT));
+      if (bottom - top + 48 > CANVAS_LIMIT) {
+        showToast('Cannot group selected topics: no room for the group title. Move the cards closer together and try again.');
+        return;
+      }
+      const width = Math.min(CANVAS_LIMIT, Math.max(340, right - left + 32));
+      const height = Math.min(CANVAS_LIMIT, Math.max(320, bottom - top + 72));
+      const x = Math.max(0, Math.min(left - 16, CANVAS_LIMIT - width));
+      const y = Math.max(0, Math.min(top - 56, CANVAS_LIMIT - height));
+      const dy = Math.max(0, y + 48 - top);
+      selected.forEach(position => { position.groupId = id; position.y += dy; });
+      next.groups.push({ id, title: 'New group', x, y, width, height });
+    } else {
+      const y = Math.max(24, ...next.positions.map(p => p.y + CARD_HEIGHT + 48), ...next.groups.map(g => g.y + g.height + 48));
+      next.groups.push({ id, title: 'New group', x: 24, y, width: 648, height: 608 });
+    }
     if (commitCanvas(next)) {
       renderTopics();
       const frame = [...document.querySelectorAll('.canvas-group')].find(frame => frame.dataset.group === id);

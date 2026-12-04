@@ -2524,6 +2524,15 @@ test.describe('discussion canvas', () => {
       expect((await saved(page)).discussionCanvas.groups[0].color).toBe('purple');
       expect((await saved(page)).discussionTopics).toEqual(before.discussionTopics);
       await page.keyboard.press('Escape');
+      const grouped = await saved(page), toggle = page.locator('.canvas-group-toggle');
+      await page.locator('#canvasZoomReset').tap();
+      expect((await toggle.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      await toggle.tap();
+      await expect(card(page, 'a')).toHaveCount(0);
+      await page.locator('#canvasZoomOut').tap(); await page.locator('#canvasZoomOut').tap();
+      await toggle.tap();
+      await expect(card(page, 'a')).toBeVisible();
+      expect(await saved(page)).toEqual(grouped);
       await page.locator('#canvasExpand').tap();
     } finally { await context.close(); }
   });
@@ -2656,6 +2665,205 @@ test.describe('discussion canvas', () => {
     } finally { await context.close(); }
   });
 
+  for (const expanded of [false, true]) {
+    test('group selected encloses only visible selections and syncs ' + (expanded ? 'expanded at 50%' : 'normal'), async ({ page }) => {
+      const time = new Date('2026-06-01T12:00:00Z');
+      await page.clock.install({ time }); await page.clock.pauseAt(time);
+      const fixture = layout();
+      fixture.groups[0].color = 'purple';
+      fixture.positions.push({ topicId: 'd', x: 500, y: 140 });
+      const topics = [topic('a', { title: 'Pick a' }), topic('b'), topic('c', { title: 'Pick c' }), topic('d', { title: 'Pick d' })];
+      const state = snapshot([], { discussionTopics: topics, discussionCanvas: fixture });
+      const { remote } = await boot(page, [], { github: true, state, remote: { state } });
+      await connect(page); await canvas(page);
+      for (const id of ['a', 'b', 'c']) await card(page, id).getByRole('checkbox').check();
+      await page.locator('#topicSearch').fill('Pick');
+      if (expanded) {
+        await page.locator('#canvasZoomOut').click(); await page.locator('#canvasZoomOut').click();
+        await page.locator('#canvasExpand').click();
+      }
+      await page.getByRole('button', { name: 'Group selected', exact: true }).click();
+      const result = (await saved(page)).discussionCanvas, group = result.groups[1];
+      expect(result.groups[0]).toEqual(fixture.groups[0]);
+      expect(result.positions).toEqual(fixture.positions.map(p => ['a', 'c'].includes(p.topicId) ? { ...p, groupId: group.id } : p));
+      expect(group).toMatchObject({ x: 24, y: 24, width: 1032, height: 328 });
+      expect(result.arrows).toEqual(fixture.arrows);
+      expect((await saved(page)).discussionTopics).toEqual(topics);
+      const name = page.locator('.canvas-group[data-group="' + group.id + '"] input');
+      await expect(name).toBeFocused();
+      await name.fill('Selected work'); await name.press('Tab');
+      expect(remote.writes).toHaveLength(0);
+      await page.clock.runFor(45000);
+      await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+      expect(remote.writes).toHaveLength(1);
+      expect(remote.state.discussionCanvas).toEqual((await saved(page)).discussionCanvas);
+      await page.reload(); await page.locator('#topicsTab').click();
+      expect((await saved(page)).discussionCanvas.groups[1].title).toBe('Selected work');
+    });
+  }
+
+  test('one visible selection still creates an empty group', async ({ page }) => {
+    const fixture = layout();
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: fixture } });
+    await canvas(page);
+    for (const id of ['a', 'b']) await card(page, id).getByRole('checkbox').check();
+    await page.locator('#topicSearch').fill('Topic a');
+    await expect(page.locator('#addCanvasGroup')).toHaveText('+ Group');
+    await page.locator('#addCanvasGroup').click();
+    const result = (await saved(page)).discussionCanvas;
+    expect(result.groups).toHaveLength(2);
+    expect(result.positions).toEqual(fixture.positions);
+    await expect(page.locator('.canvas-group[data-group="' + result.groups[1].id + '"] input')).toBeFocused();
+  });
+
+  for (const fits of [false, true]) {
+    test('group selected at world edges ' + (fits ? 'shifts only enough for its title' : 'fails atomically'), async ({ page }) => {
+      const fixture = { ...emptyCanvas(), positions: [{ topicId: 'a', x: 0, y: 0 },
+        { topicId: 'b', x: 7700, y: fits ? 7696 : 7744 }], arrows: [{ from: 'a', to: 'b' }] };
+      await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b')], discussionCanvas: fixture } });
+      await canvas(page);
+      for (const id of ['a', 'b']) await card(page, id).getByRole('checkbox').check();
+      const before = await saved(page);
+      await page.locator('#addCanvasGroup').click();
+      if (!fits) {
+        await expect(page.locator('#toast')).toContainText('no room for the group title');
+        expect(await saved(page)).toEqual(before);
+      } else {
+        const result = (await saved(page)).discussionCanvas, group = result.groups[0];
+        expect(group).toMatchObject({ x: 0, y: 0, width: 8000, height: 8000 });
+        expect(result.positions).toEqual(fixture.positions.map(p => ({ ...p, y: p.y + 48, groupId: group.id })));
+        expect(result.arrows).toEqual(fixture.arrows);
+        await page.reload(); await page.locator('#topicsTab').click();
+        expect((await saved(page)).discussionCanvas).toEqual(result);
+      }
+    });
+  }
+
+  test('collapsed groups are local, filter-aware, independently keyed and cannot absorb drops', async ({ page }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time }); await page.clock.pauseAt(time);
+    const fixture = layout();
+    fixture.groups.push({ ...fixture.groups[0], id: 'h', x: 1200, color: 'yellow' });
+    fixture.positions.find(p => p.topicId === 'c').x = 1216;
+    fixture.positions.find(p => p.topicId === 'c').groupId = 'h';
+    fixture.positions.push({ topicId: 'd', x: 740, y: 80 });
+    fixture.arrows.push({ from: 'c', to: 'd' });
+    const state = snapshot([], { discussionTopics: ['a', 'b', 'c', 'd'].map(id => topic(id)), discussionCanvas: fixture });
+    const { remote, errors } = await boot(page, [], { github: true, state, remote: { state } });
+    await connect(page); await canvas(page);
+    const before = await saved(page);
+    const frame = page.locator('.canvas-group[data-group="g"]'), other = page.locator('.canvas-group[data-group="h"]');
+    for (const id of ['a', 'c', 'd']) await card(page, id).getByRole('checkbox').check();
+    await frame.getByRole('button', { name: 'Collapse group Planning', exact: true }).click();
+    await expect(card(page, 'a')).toHaveCount(0); await expect(card(page, 'b')).toHaveCount(0);
+    for (const id of ['c', 'd']) await expect(card(page, id).getByRole('checkbox')).toBeChecked();
+    await expect(frame.locator('[data-canvas-move]')).toHaveCount(0);
+    await expect(other.locator('.canvas-group-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(arrowHit(page, 'a', 'c')).toHaveCount(0);
+    await expect(arrowHit(page, 'c', 'd')).toHaveCount(1);
+    expect(await frame.evaluate(el => [el.offsetWidth, el.offsetHeight])).toEqual([300, 48]);
+    const viewport = page.locator('#canvasViewport');
+    await viewport.evaluate(el => { el.scrollLeft = 200; });
+    const box = await viewport.boundingBox();
+    await page.mouse.move(box.x + 100, box.y + 200); await page.mouse.down();
+    await page.mouse.move(box.x + 50, box.y + 200); await page.mouse.up();
+    expect(await viewport.evaluate(el => el.scrollLeft)).toBe(250);
+    await page.locator('#canvasZoomOut').click(); await page.locator('#canvasExpand').click();
+    await expect(frame.locator('.canvas-group-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await page.locator('#canvasExpand').click();
+    await page.locator('#topicSearch').fill('Topic a');
+    await expect(page.locator('.canvas-card, .canvas-empty')).toHaveCount(0);
+    await page.clock.runFor(45000);
+    expect(remote.writes).toHaveLength(0);
+    expect(await saved(page)).toEqual(before);
+    await page.reload(); await page.locator('#topicsTab').click();
+    await expect(frame.locator('.canvas-group-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await frame.locator('.canvas-group-toggle').press('Enter');
+    await expect(card(page, 'a')).toHaveCount(1); await expect(card(page, 'b')).toHaveCount(0);
+    await page.locator('#topicSearch').fill('');
+    expect(await saved(page)).toEqual(before);
+    await card(page, 'a').locator('[data-side="right"]').focus(); await page.keyboard.press('Enter');
+    await frame.locator('.canvas-group-toggle').click();
+    await expect(frame.locator('.canvas-group-toggle')).toBeFocused();
+    await keyMove(page, card(page, 'd'), 'Shift+ArrowLeft');
+    for (let i = 0; i < 5; i++) await keyMove(page, card(page, 'd'), 'Shift+ArrowLeft');
+    expect(await position(page, 'd')).toEqual({ topicId: 'd', x: 140, y: 80 });
+    await card(page, 'c').getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Group selected', exact: true }).click();
+    const result = (await saved(page)).discussionCanvas, group = result.groups.at(-1);
+    expect(result.positions.filter(p => p.groupId === group.id).map(p => p.topicId)).toEqual(['c', 'd']);
+    expect(result.positions.filter(p => p.groupId === 'g')).toEqual(fixture.positions.filter(p => p.groupId === 'g'));
+    expect(result.arrows).toEqual(fixture.arrows);
+    expect(errors).toEqual([]);
+  });
+
+  test('extended group palette preserves every color without extending topic colors', async ({ page, browser }, testInfo) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time }); await page.clock.pauseAt(time);
+    const fixture = layout();
+    fixture.groups[0].color = 'purple';
+    fixture.groups.push({ ...fixture.groups[0], id: 'yellow', x: 1200, color: 'yellow' },
+      { ...fixture.groups[0], id: 'red', x: 2200, color: 'red' });
+    const topics = [topic('a', { color: 'pink' }), topic('b'), topic('c')];
+    const state = snapshot([], { discussionTopics: topics, discussionCanvas: fixture });
+    const { remote } = await boot(page, [], { github: true, state, remote: { state } });
+    await connect(page); await canvas(page);
+    await page.locator('.canvas-group[data-group="g"] .topic-color-trigger').click();
+    const palette = page.getByRole('dialog', { name: 'Group color', exact: true });
+    for (const name of ['Blue', 'Purple', 'Teal', 'Green', 'Orange', 'Pink', 'Slate', 'Yellow', 'Red', 'No color', 'Slate']) {
+      await palette.getByRole('radio', { name, exact: true }).check();
+      expect((await saved(page)).discussionCanvas.groups[0].color).toBe(name === 'No color' ? undefined : name.toLowerCase());
+    }
+    await page.keyboard.press('Escape');
+    await page.locator('#canvasExpand').click();
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('.canvas-group[data-group="g"] .topic-color-trigger').click();
+      await expect(palette.getByRole('radio')).toHaveCount(10);
+      const ratios = await palette.locator('.topic-color-swatch[data-topic-color]').evaluateAll(swatches => {
+        const context = document.createElement('canvas').getContext('2d');
+        const lum = color => {
+          context.fillStyle = color; context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => {
+            const s = v / 255; return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+          }).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+        };
+        const background = lum(getComputedStyle(document.getElementById('topicColorPopup')).backgroundColor);
+        return swatches.map(swatch => {
+          const color = lum(getComputedStyle(swatch).backgroundColor);
+          return (Math.max(color, background) + .05) / (Math.min(color, background) + .05);
+        });
+      });
+      ratios.forEach(ratio => expect(ratio).toBeGreaterThanOrEqual(3));
+      await expect(palette).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath('group-palette-390-' + scheme + '.png') });
+      await page.keyboard.press('Escape');
+    }
+    await page.locator('#canvasExpand').click();
+    await card(page, 'a').locator('.topic-color-trigger').click();
+    const topicPalette = page.getByRole('dialog', { name: 'Topic color', exact: true });
+    await expect(topicPalette.getByRole('radio')).toHaveCount(7);
+    await expect(topicPalette.getByRole('radio', { name: 'Red', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    expect((await saved(page)).discussionTopics).toEqual(topics);
+    await page.clock.runFor(45000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    const expected = (await saved(page)).discussionCanvas;
+    expect(remote.state.discussionCanvas).toEqual(expected);
+    const backup = await exportBackup(page), context = await browser.newContext();
+    try {
+      const fresh = await context.newPage(); await boot(fresh, []); await importTickets(fresh, backup);
+      expect((await saved(fresh)).discussionCanvas).toEqual(expected);
+      const invalid = structuredClone(backup);
+      invalid.discussionCanvas.groups[0].color = 'unknown';
+      await importTickets(fresh, invalid);
+      await expect(fresh.locator('#toast')).toContainText('Invalid canvas group color');
+      expect((await saved(fresh)).discussionCanvas).toEqual(expected);
+    } finally { await context.close(); }
+  });
+
   test('empty group resize respects minimum dimensions and canvas edges', async ({ page }) => {
     await boot(page, [], { state: { discussionCanvas: { positions: [], arrows: [],
       groups: [{ id: 'g', title: 'Edge', x: 7600, y: 7600, width: 400, height: 400 }] } } });
@@ -2713,6 +2921,8 @@ test.describe('discussion canvas', () => {
         await card(page, 'b').getByRole('checkbox').check();
         await page.locator('#canvasExpand').click();
         await page.screenshot({ path: testInfo.outputPath('expanded-canvas-' + width + '-' + scheme + '.png'), fullPage: true });
+        await page.locator('.canvas-group-toggle').click();
+        await page.screenshot({ path: testInfo.outputPath('collapsed-canvas-' + width + '-' + scheme + '.png'), fullPage: true });
         expect(errors).toEqual([]);
       });
     }
