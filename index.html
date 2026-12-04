@@ -1010,7 +1010,7 @@
   <div class="toolbar-group" role="group" aria-label="GitHub sync">
   <div id="githubDirections" class="hidden">
   <button class="btn btn-primary" id="syncGithub" aria-describedby="githubStatus" disabled><span>Upload to GitHub</span></button>
-  <button class="btn" id="loadGithubUpdates" aria-describedby="githubStatus" disabled><span>Download from GitHub</span></button>
+  <button class="btn" id="loadGithubUpdates" aria-describedby="githubStatus" disabled><span>Replace with GitHub data</span></button>
   </div>
   <details class="toolbar-disclosure" id="githubOptions" open>
   <summary>Connection &amp; recovery</summary>
@@ -2139,7 +2139,7 @@
     detail.textContent = [
       syncError, githubCheckError,
       githubRemoteChanged && !syncError.includes('Nothing was overwritten') ?
-        (dirty ? 'Both versions changed. Upload paused; download GitHub data with a local recovery copy, or use Backup JSON to reconcile.' : 'GitHub changed. Download it before uploading browser edits.') : '',
+        (dirty ? 'Both versions changed. Upload paused; choose Replace with GitHub data to replace browser data and keep a local recovery copy, or use Backup JSON to reconcile.' : 'GitHub changed. Use Replace with GitHub data before uploading browser edits.') : '',
       topicDrafts.length ? 'Fix invalid discussion fields before syncing.' : '',
       recoveryNeedsRepair ? 'Repair browser recovery data or use Connection & recovery to reset it.' : '',
       connected && !navigator.onLine ? 'Reconnect to the internet to compare and sync.' :
@@ -2147,7 +2147,7 @@
       connected && githubAutoPaused && !syncError && !githubCheckError ? 'Automatic sync is paused; retry Upload to GitHub.' : '',
       connected && known && dirty && !githubBusy && !githubAutoPaused && !githubRemoteChanged &&
         !topicDrafts.length && !recoveryNeedsRepair ?
-        'Changes upload in 45-second batches. Upload to GitHub uploads now.' : '',
+        'Changes upload in 45-second batches. Upload to GitHub sends browser changes now.' : '',
       !connected && !githubBusy ? 'Connect to compare with GitHub.' : ''
     ].filter(Boolean).join(' ');
     detail.classList.toggle('hidden', !detail.textContent);
@@ -2391,7 +2391,7 @@
       const local = syncContent();
       const remoteTickets = syncContent(remote.tickets, remote.owners, remote.topics, remote.config, remote.canvas);
       if (localDataExists && local !== remoteTickets && local !== syncedTickets) {
-        if (!confirm('This browser has unsynced changes that differ from GitHub.\n\nOK: load GitHub data and keep a browser recovery copy of the current data. Export a JSON backup first if needed.\nCancel: keep the current data.')) {
+        if (!confirm('Replace this browser\'s tracker data with GitHub data? Your unsynced changes will be removed from the current data.\n\nOK: replace the data and keep a browser recovery copy. Use Backup JSON first for a separate backup.\nCancel: keep the current data.')) {
           if (!download) { githubToken = ''; githubSha = ''; }
           githubAutoPaused = true;
           syncError = 'Local changes kept. Automatic upload paused; choose Upload to GitHub when available, or use Backup JSON to reconcile.';
@@ -2468,7 +2468,7 @@
       const remote = await fetchGithubState();
       compareGithubState(remote);
       if (githubRemoteChanged) {
-        throw new Error('GitHub has newer version; local changes unsynced. Nothing was overwritten. Use Download from GitHub to reconcile; upload is paused.');
+        throw new Error('GitHub has newer version; local changes unsynced. Nothing was overwritten. Use Replace with GitHub data to reconcile; upload is paused.');
       }
       if (syncContent() === githubRemoteContent) return;
       if (topicDrafts.length) return;

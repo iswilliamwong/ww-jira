@@ -21,10 +21,12 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
    Use **Backup JSON** for a separate backup.
 
 While connected, the sync panel shows **Upload to GitHub** first as the primary
-action, followed by **Download from GitHub**, each with its own tray icon.
-**Download from GitHub** loads remote data into this browser; it does not export a file.
+action, followed by **Replace with GitHub data**, each with its own tray icon.
+**Replace with GitHub data** replaces this browser's tracker data with the remote
+version; it does not export a file. Unsynced changes are removed from the current
+data after confirmation, with a browser recovery copy kept.
 
-| Compared content | Upload to GitHub | Download from GitHub |
+| Compared content | Upload to GitHub | Replace with GitHub data |
 | --- | --- | --- |
 | Same | Dimmed | Dimmed |
 | Only browser changed | Upload now (also automatic in 45-second batches) | Download, with confirmation and recovery copy |
@@ -50,7 +52,7 @@ before acting. No background check replaces browser data.
 **Connection & recovery** keeps token preferences, **Check for updates**,
 **Disconnect**, **Download local recovery**, and the destructive reset out of the
 main button row. After an unknown/failed check, use **Check for updates** to retry.
-Invalid discussion drafts must be fixed first. Ordinary **Download from GitHub**
+Invalid discussion drafts must be fixed first. Ordinary **Replace with GitHub data**
 never deletes existing recovery copies. Cancelling a replacement keeps browser
 data and an existing connection, and pauses automatic uploads until you choose
 an available upload or download action.

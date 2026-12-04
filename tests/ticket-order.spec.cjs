@@ -113,7 +113,7 @@ const configRow = (page, value) => page.locator('.config-row[data-option="' + va
 
 test.describe('two-direction GitHub sync', () => {
   const upload = page => page.getByRole('button', { name: 'Upload to GitHub', exact: true });
-  const download = page => page.getByRole('button', { name: 'Download from GitHub', exact: true });
+  const download = page => page.getByRole('button', { name: 'Replace with GitHub data', exact: true });
   const status = page => page.locator('#githubSyncState');
   const edit = async (page, text) => {
     const input = row(page, 'TEST-1').locator('[data-field="remarks"]');
@@ -246,6 +246,9 @@ test.describe('two-direction GitHub sync', () => {
     await page.clock.runFor(4000);
     expect(remote.writes).toHaveLength(0);
     expect(warnings[0]).toContain('unsynced changes');
+    expect(warnings[0]).toContain('will be removed from the current data');
+    expect(warnings[0]).toContain('keep a browser recovery copy');
+    expect(warnings[0]).toContain('Cancel: keep the current data');
     page.removeAllListeners('dialog');
     page.on('dialog', dialog => dialog.accept());
     await download(page).click();
@@ -548,7 +551,7 @@ test.describe('two-direction GitHub sync', () => {
       await page.setViewportSize({ width, height: width <= 390 ? 844 : 1000 });
       const { remote } = await boot(page, [ticket(1)], { github: true });
       await connect(page);
-      await expect(page.locator('#githubPanel button:visible')).toHaveText(['Upload to GitHub', 'Download from GitHub']);
+      await expect(page.locator('#githubPanel button:visible')).toHaveText(['Upload to GitHub', 'Replace with GitHub data']);
       for (const control of [download(page), upload(page)]) {
         await expect(control).toBeDisabled();
         await expect(control.locator('svg')).toHaveCount(1);
