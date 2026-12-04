@@ -187,12 +187,24 @@ Invalid list drafts remain recoverable and offer **Fix draft in List**.
 
 Drag a card's body with mouse or touch; buttons and other interactive controls
 retain their normal behavior. Double-click text or hold Shift while dragging
-to select text instead. Scroll using the canvas background or its scrollbars.
+to select text instead. Empty canvas space uses the hand tool by default:
+press and drag to pan, with no tool switch or Space key required. Escape cancels
+the current mouse pan. Clicking empty space clears selection. Touch keeps native
+swipe scrolling; scrollbars and keyboard scrolling also remain available.
+Panning only changes the local viewport, never shared positions or uploads.
 With a keyboard, focus the card,
 press Space or Enter to pick up, then use arrow keys (20px steps; Shift: 100px).
 Enter or Space saves; Escape cancels. Losing pointer capture, cancelling a
 touch, switching views or losing window focus also cancels. Previews are not
 saved or uploaded until the move finishes.
+
+Shift-click a card to add or remove it from the selection, or use its checkbox
+with touch or keyboard. Shift+Space / Shift+Enter toggles a focused card.
+Dragging a selected card moves the selection together, preserving relative
+positions. Multi-card moves stay within the canvas and each member's existing
+group, without changing membership or absorbing ungrouped cards into frames.
+Filtered-out cards leave the selection; zoom keeps it. Selection is local and
+never uploads. There are no batch delete or batch color actions.
 
 **+ Group** creates a named frame below the existing content and focuses its
 name. Drag a card into a frame to join it, or outside to leave. Alternatively,
@@ -201,6 +213,19 @@ spot outside frames. The group grows as needed when cards are assigned through
 the menu. A group's four-direction icon moves all members, including filtered-out
 topics. **Remove group** keeps its topics and their positions. Groups are not
 nested, and do not change a topic's Jira Project or Status.
+
+Drag the group's bottom-right corner to resize it. With a keyboard, focus that
+handle, press Space, adjust with arrows (Shift: 100px), then Enter to save or
+Escape to cancel. Resizing keeps all members and their coordinates, including
+hidden topics. Minimum dimensions are 340 × 320 or larger to contain members;
+the frame must remain inside the canvas. Growing a frame does not add members.
+
+A group's palette icon selects its own six-color tint or **No color**. Group
+color never changes the colors of its topics. It follows the existing shared
+save, sync, backup/import and conflict recovery flow as optional `group.color`,
+without a format-version change; older groups without it are neutral. Refresh
+all existing tabs and offline HTML copies before using group colors: older
+clients can drop this optional field when saving.
 
 Hover over or select a card to reveal circular connection points on its edges.
 Drag a point onto another card to create a directed arrow. For touch or keyboard,
@@ -228,6 +253,13 @@ Use **− / +** to zoom from 25% to 200%; the percentage button resets to 100%.
 Ctrl/Cmd+wheel zooms around the pointer. Zoom is browser-only and never changes
 shared coordinates or triggers an upload. Dragging and arrows use the same
 world coordinates at every zoom level.
+
+The **Expand canvas** corner icon opens a larger in-page workspace with a small
+margin and the canvas controls; it is not browser/system fullscreen. Use the
+same icon to restore it. Escape first cancels an active drag, connection,
+palette, menu or dialog, then restores the canvas on the next press. Zoom,
+view position (within scroll bounds), selection and unfinished editors are
+retained. Expanding or restoring does not change shared data or upload.
 
 The canvas scrolls inside the page, including on narrow screens. It is not an
 infinite whiteboard: no nested groups or freehand drawing. Coordinates

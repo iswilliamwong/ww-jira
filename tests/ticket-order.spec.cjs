@@ -1898,14 +1898,14 @@ test.describe('discussion canvas', () => {
       await handle(page, 'a').scrollIntoViewIfNeeded();
       const box = await handle(page, 'a').boundingBox();
       const client = await context.newCDPSession(page);
-      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 12, y: box.y + 12 }] });
-      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + 52, y: box.y + 62 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 100, y: box.y + 150 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + 140, y: box.y + 200 }] });
       await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       expect(await position(page, 'a')).toMatchObject({ x: 40, y: 50 });
       const moved = await position(page, 'a');
       const nextBox = await handle(page, 'a').boundingBox();
-      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: nextBox.x + 12, y: nextBox.y + 12 }] });
-      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: nextBox.x + 62, y: nextBox.y + 72 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: nextBox.x + 100, y: nextBox.y + 150 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: nextBox.x + 150, y: nextBox.y + 210 }] });
       await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
       expect(await position(page, 'a')).toEqual(moved);
       await keyMove(page, handle(page, 'a'), 'Shift+ArrowLeft');
@@ -2398,6 +2398,277 @@ test.describe('discussion canvas', () => {
     } finally { await context.close(); }
   });
 
+  test('default hand panning and in-page expansion preserve zoom, drafts and shared data', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
+    const fixture = layout();
+    fixture.positions[2] = { topicId: 'c', x: 2000, y: 1400 };
+    const state = snapshot([], { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: fixture });
+    const { remote, errors } = await boot(page, [], { github: true, state, remote: { state } });
+    await connect(page);
+    await canvas(page);
+    const before = await saved(page), viewport = page.locator('#canvasViewport');
+    for (const zoom of [50, 150]) {
+      await page.locator('#canvasZoomReset').click();
+      for (let i = 0; i < 2; i++) await page.locator(zoom === 50 ? '#canvasZoomOut' : '#canvasZoomIn').click();
+      await viewport.scrollIntoViewIfNeeded();
+      await viewport.evaluate(el => { el.scrollLeft = 200; el.scrollTop = 100; });
+      const rect = await viewport.boundingBox(), x = rect.x + 500, y = rect.y + 450;
+      await expect(viewport).toHaveCSS('cursor', 'grab');
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await expect(viewport).toHaveCSS('cursor', 'grabbing');
+      await page.mouse.move(x - 80, y - 50, { steps: 4 });
+      await page.mouse.up();
+      expect(await viewport.evaluate(el => [el.scrollLeft, el.scrollTop])).toEqual([280, 150]);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 20, y + 20, { steps: 3 });
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      expect(await viewport.evaluate(el => [el.scrollLeft, el.scrollTop])).toEqual([280, 150]);
+      await expect(viewport).toHaveCSS('cursor', 'grab');
+    }
+    await page.locator('#canvasExpand').scrollIntoViewIfNeeded();
+    const scroll = await page.evaluate(() => scrollY);
+    await page.locator('#canvasExpand').click();
+    const panel = page.getByRole('dialog', { name: 'Expanded discussion canvas' });
+    const bounds = await panel.boundingBox();
+    expect(bounds).toMatchObject({ x: 12, y: 12, width: 876, height: 876 });
+    expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+    await expect(page.locator('#canvasZoomReset')).toHaveText('150%');
+    expect(await viewport.evaluate(el => [el.scrollLeft, el.scrollTop])).toEqual([280, 150]);
+    await card(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('#topicTitle').fill('Unsubmitted title');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#topicModal')).not.toHaveClass(/show/);
+    await expect(panel).toBeVisible();
+    await page.locator('#addCanvasGroup').focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await panel.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
+    const name = page.locator('[data-group="g"] input');
+    await name.fill('');
+    await page.locator('#canvasExpand').click();
+    await expect(name).toHaveValue('');
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(await page.evaluate(() => scrollY)).toBe(scroll);
+    await name.fill('Planning');
+    await name.press('Tab');
+    await page.locator('#canvasExpand').click();
+    const resize = page.locator('[data-canvas-move="resize"]');
+    await resize.focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#canvasExpand')).toHaveAttribute('aria-pressed', 'false');
+    expect(await saved(page)).toEqual(before);
+    await page.clock.runFor(45000);
+    expect(remote.writes).toHaveLength(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('native touch and keyboard scrolling coexist with touch multi-card movement', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage(), fixture = layout();
+      fixture.groups[0].width = 1000;
+      fixture.positions[2] = { topicId: 'c', x: 2000, y: 1400 };
+      await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: fixture } });
+      await canvas(page);
+      const before = await saved(page), viewport = page.locator('#canvasViewport');
+      await viewport.scrollIntoViewIfNeeded();
+      await viewport.evaluate(el => { el.scrollLeft = 300; el.scrollTop = 500; });
+      const rect = await viewport.boundingBox(), client = await context.newCDPSession(page);
+      const x = rect.x + 280, y = rect.y + 250;
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 5; i++) {
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - i * 20, y: y - i * 16 }] });
+        await page.waitForTimeout(20);
+      }
+      await page.waitForTimeout(80);
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeGreaterThan(540);
+      await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBeGreaterThan(340);
+      await expect(viewport).not.toHaveClass(/canvas-panning/);
+      expect(await saved(page)).toEqual(before);
+      await viewport.focus();
+      const top = await viewport.evaluate(el => el.scrollTop);
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeGreaterThan(top);
+      await page.locator('#canvasZoomOut').click();
+      await page.locator('#canvasZoomOut').click();
+      await viewport.evaluate(el => { el.scrollLeft = 0; el.scrollTop = 0; });
+      await card(page, 'a').getByRole('checkbox').tap();
+      await card(page, 'b').getByRole('checkbox').tap();
+      await card(page, 'a').scrollIntoViewIfNeeded();
+      const box = await card(page, 'a').boundingBox();
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 45, y: box.y + 50 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + 65, y: box.y + 60 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(await position(page, 'a')).toMatchObject({ x: 80, y: 100, groupId: 'g' });
+      expect(await position(page, 'b')).toMatchObject({ x: 396, y: 100, groupId: 'g' });
+      const resize = page.locator('[data-canvas-move="resize"]');
+      await resize.scrollIntoViewIfNeeded();
+      const grip = await resize.boundingBox(), rx = grip.x + grip.width / 2, ry = grip.y + grip.height / 2;
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: rx, y: ry }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: rx + 20, y: ry + 20 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect((await saved(page)).discussionCanvas.groups[0]).toMatchObject({ width: 1040, height: 400 });
+      await page.locator('#canvasExpand').tap();
+      await page.getByRole('button', { name: 'Color for group Planning: No color', exact: true }).tap();
+      await page.getByRole('dialog', { name: 'Group color', exact: true }).getByRole('radio', { name: 'Purple', exact: true }).tap();
+      expect((await saved(page)).discussionCanvas.groups[0].color).toBe('purple');
+      expect((await saved(page)).discussionTopics).toEqual(before.discussionTopics);
+      await page.keyboard.press('Escape');
+      await page.locator('#canvasExpand').tap();
+    } finally { await context.close(); }
+  });
+
+  test('multi-selection keeps offsets and membership, cancels safely, and drops filtered selections', async ({ page }) => {
+    const fixture = layout();
+    fixture.groups[0].width = 1000;
+    fixture.groups[0].height = 800;
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: fixture } });
+    await canvas(page);
+    const before = await saved(page);
+    await card(page, 'a').locator('h3').click();
+    await card(page, 'b').locator('h3').click({ modifiers: ['Shift'] });
+    await expect(card(page, 'a').getByRole('checkbox')).toBeChecked();
+    await expect(card(page, 'b').getByRole('checkbox')).toBeChecked();
+    await card(page, 'b').locator('h3').click({ modifiers: ['Shift'] });
+    await expect(card(page, 'b').getByRole('checkbox')).not.toBeChecked();
+    await card(page, 'a').getByRole('checkbox').focus();
+    for (let i = 0; i < 12 && !await card(page, 'b').evaluate(el => el === document.activeElement); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(card(page, 'b')).toBeFocused();
+    await page.keyboard.press('Shift+Space');
+    await expect(card(page, 'a').getByRole('checkbox')).toBeChecked();
+    await expect(card(page, 'b').getByRole('checkbox')).toBeChecked();
+    await page.keyboard.press('Shift+Space');
+    await card(page, 'c').getByRole('checkbox').check();
+    await card(page, 'c').press('Shift+Space');
+    await expect(card(page, 'c').getByRole('checkbox')).not.toBeChecked();
+    await card(page, 'c').press('Shift+Space');
+    expect(await saved(page)).toEqual(before);
+    await page.locator('#canvasZoomOut').click();
+    await page.locator('#canvasZoomOut').click();
+    const box = await card(page, 'a').locator('h3').boundingBox();
+    await page.mouse.move(box.x + 10, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 40, box.y + 25, { steps: 4 });
+    await page.mouse.up();
+    expect(await position(page, 'a')).toMatchObject({ x: 100, y: 120, groupId: 'g' });
+    expect(await position(page, 'c')).toEqual({ topicId: 'c', x: 800, y: 120 });
+    const moved = await saved(page);
+    await keyMove(page, card(page, 'a'), 'ArrowRight', 'Escape');
+    expect(await saved(page)).toEqual(moved);
+    await page.locator('#topicSearch').fill('Topic a');
+    await keyMove(page, card(page, 'a'), 'ArrowRight');
+    expect(await position(page, 'a')).toMatchObject({ x: 120 });
+    expect(await position(page, 'c')).toEqual({ topicId: 'c', x: 800, y: 120 });
+    await page.locator('#topicSearch').fill('');
+    await expect(card(page, 'c').getByRole('checkbox')).not.toBeChecked();
+    await card(page, 'b').getByRole('checkbox').check();
+    await keyMove(page, card(page, 'a'), 'Shift+ArrowLeft');
+    expect(await position(page, 'a')).toMatchObject({ x: 24, groupId: 'g' });
+    expect(await position(page, 'b')).toMatchObject({ x: 260, groupId: 'g' });
+    expect((await saved(page)).discussionTopics).toEqual(before.discussionTopics);
+    await page.locator('#canvasViewport').click({ position: { x: 5, y: 5 } });
+    await expect(page.locator('.canvas-select input:checked')).toHaveCount(0);
+  });
+
+  test('group resizing and independent colors share safely with reload, backup and conflicts', async ({ page, browser }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
+    const topics = [topic('a', { color: 'blue' }), topic('b', { color: 'pink' }), topic('c')];
+    const state = snapshot([], { discussionTopics: topics, discussionCanvas: layout() });
+    const { remote } = await boot(page, [], { github: true, state, remote: { state } });
+    await connect(page);
+    await canvas(page);
+    await page.locator('#topicSearch').fill('Topic a');
+    await page.locator('#canvasZoomOut').click();
+    await page.locator('#canvasZoomOut').click();
+    await page.locator('#canvasExpand').click();
+    const before = await saved(page), resize = page.locator('[data-canvas-move="resize"]');
+    for (const cancel of [true, false]) {
+      const box = await resize.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 200, y - 120, { steps: 5 });
+      expect(await saved(page)).toEqual(before);
+      if (cancel) await page.keyboard.press('Escape');
+      await page.mouse.up();
+      if (cancel) expect(await saved(page)).toEqual(before);
+    }
+    expect((await saved(page)).discussionCanvas.groups[0]).toMatchObject({ width: 632, height: 320 });
+    expect((await saved(page)).discussionCanvas.positions).toEqual(before.discussionCanvas.positions);
+    await keyMove(page, resize, 'Shift+ArrowRight');
+    expect((await saved(page)).discussionCanvas.groups[0].width).toBe(732);
+    const trigger = page.locator('[data-color-group="g"]').filter({ has: page.locator('svg') });
+    await trigger.click();
+    const palette = page.getByRole('dialog', { name: 'Group color', exact: true });
+    for (const name of ['Purple', 'No color', 'Green']) {
+      await palette.getByRole('radio', { name, exact: true }).check();
+      await expect(palette.getByRole('radio', { name, exact: true })).toBeChecked();
+    }
+    expect((await saved(page)).discussionTopics).toEqual(topics);
+    expect((await saved(page)).discussionCanvas.groups[0].color).toBe('green');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#canvasExpand')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#canvasExpand').click();
+    await page.clock.runFor(45000);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    expect(remote.state.discussionCanvas).toEqual((await saved(page)).discussionCanvas);
+    await trigger.click();
+    await palette.getByRole('radio', { name: 'Purple', exact: true }).check();
+    await page.keyboard.press('Escape');
+    const localCanvas = (await saved(page)).discussionCanvas;
+    remote.state.discussionCanvas.groups[0].color = 'orange';
+    remote.sha = 'fixture-group-conflict';
+    await page.locator('#syncGithub').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Conflict');
+    await page.locator('#loadGithubUpdates').click();
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    const recoveries = await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('_conflict_backup_'))
+      .map(key => JSON.parse(localStorage.getItem(key))));
+    expect(recoveries.at(-1).discussionCanvas).toEqual(localCanvas);
+    await page.reload();
+    await page.locator('#topicsTab').click();
+    expect((await saved(page)).discussionCanvas.groups[0]).toMatchObject({ width: 732, height: 320, color: 'orange' });
+    const backup = await exportBackup(page), context = await browser.newContext();
+    try {
+      const fresh = await context.newPage();
+      await boot(fresh, []);
+      await importTickets(fresh, backup);
+      expect((await saved(fresh)).discussionCanvas).toEqual(backup.discussionCanvas);
+      const invalid = structuredClone(backup);
+      invalid.discussionCanvas.groups[0].color = 'invalid';
+      await importTickets(fresh, invalid);
+      await expect(fresh.locator('#toast')).toContainText('Invalid canvas group color');
+      expect((await saved(fresh)).discussionCanvas).toEqual(backup.discussionCanvas);
+    } finally { await context.close(); }
+  });
+
+  test('empty group resize respects minimum dimensions and canvas edges', async ({ page }) => {
+    await boot(page, [], { state: { discussionCanvas: { positions: [], arrows: [],
+      groups: [{ id: 'g', title: 'Edge', x: 7600, y: 7600, width: 400, height: 400 }] } } });
+    await canvas(page);
+    const resize = page.locator('[data-canvas-move="resize"]');
+    await keyMove(page, resize, 'Shift+ArrowRight');
+    await keyMove(page, resize, 'Shift+ArrowDown');
+    expect((await saved(page)).discussionCanvas.groups[0]).toMatchObject({ width: 400, height: 400 });
+    await keyMove(page, resize, 'Shift+ArrowLeft');
+    await keyMove(page, resize, 'Shift+ArrowUp');
+    expect((await saved(page)).discussionCanvas.groups[0]).toMatchObject({ width: 340, height: 320 });
+  });
+
   for (const scheme of ['light', 'dark']) {
     for (const width of [1400, 390]) {
       test('visual canvas ' + width + ' ' + scheme, async ({ page }, testInfo) => {
@@ -2408,7 +2679,9 @@ test.describe('discussion canvas', () => {
           topic('b', { title: 'Resolve access requirements', color: 'purple', priority: 'P1', remarks: 'Capture the decision before implementation.' }),
           topic('c', { title: 'Prepare release checklist', color: 'orange', remarks: 'Depends on the agreed onboarding approach.' }),
         ];
-        const { errors } = await boot(page, [], { state: { discussionTopics: topics, discussionCanvas: layout() } });
+        const fixture = layout();
+        fixture.groups[0].color = 'purple';
+        const { errors } = await boot(page, [], { state: { discussionTopics: topics, discussionCanvas: fixture } });
         await canvas(page);
         await expect(page.locator('.canvas-card')).toHaveCount(3);
         if (width < 600) {
@@ -2435,6 +2708,11 @@ test.describe('discussion canvas', () => {
         await page.locator('#topicListView').click();
         await expect(page.locator('#removeCanvasArrow')).toBeHidden();
         await page.screenshot({ path: testInfo.outputPath('palette-list-' + width + '-' + scheme + '.png'), fullPage: true });
+        await page.locator('#topicCanvasView').click();
+        await card(page, 'a').getByRole('checkbox').check();
+        await card(page, 'b').getByRole('checkbox').check();
+        await page.locator('#canvasExpand').click();
+        await page.screenshot({ path: testInfo.outputPath('expanded-canvas-' + width + '-' + scheme + '.png'), fullPage: true });
         expect(errors).toEqual([]);
       });
     }

@@ -704,6 +704,15 @@
   #removeCanvasArrow { margin-right: auto; display: inline-flex; align-items: center; justify-content: center; }
   #removeCanvasArrow[hidden] { display: none; }
   #canvasZoomReset { min-width: 68px; font-variant-numeric: tabular-nums; }
+  #canvasExpand { display: inline-flex; align-items: center; justify-content: center; }
+  body.canvas-expanded { overflow: hidden; }
+  #topicCanvasViewPanel.canvas-expanded {
+    position: fixed; inset: 12px; z-index: 80; display: flex; flex-direction: column;
+    padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  #topicCanvasViewPanel.canvas-expanded #canvasViewport { flex: 1; height: auto; min-height: 0; }
+  #topicCanvasViewPanel.canvas-expanded .canvas-toolbar { flex-wrap: wrap; flex-shrink: 0; }
+  #topicCanvasViewPanel.canvas-expanded #canvasHelp { flex-shrink: 0; }
   #topicColorPopup {
     position: fixed; z-index: 120; width: 200px; max-width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px); overflow: auto; margin: 0; padding: 8px;
@@ -715,8 +724,9 @@
   #canvasHelp { font-size: 13px; color: var(--text-secondary); margin: 0 0 12px; max-width: 75ch; }
   #canvasViewport {
     overflow: auto; overscroll-behavior: contain; max-width: 100%; height: 65vh; min-height: 360px;
-    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: grab;
   }
+  #canvasViewport.canvas-panning, #canvasViewport.canvas-panning * { cursor: grabbing !important; user-select: none; }
   #canvasViewport:focus-visible, .canvas-card:focus-visible, .canvas-card button:focus-visible, .canvas-group button:focus-visible {
     outline: 2px solid var(--view-accent); outline-offset: 2px;
   }
@@ -732,6 +742,8 @@
     background: color-mix(in srgb, var(--topic-color) 10%, var(--bg));
   }
   .canvas-card-chrome { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .canvas-select { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-right: auto; cursor: pointer; }
+  .canvas-select input { width: 16px; height: 16px; accent-color: var(--view-accent); }
   .canvas-card .topic-color-trigger { margin: 0; }
   .canvas-move { touch-action: none; cursor: grab; min-height: 36px; }
   .canvas-moving { z-index: 4; outline: 2px solid var(--view-accent); }
@@ -777,11 +789,18 @@
   }
   .canvas-group::before {
     content: ""; position: absolute; inset: -1px; z-index: -2;
-    border: 1px dashed var(--view-accent); border-radius: inherit;
-    background: color-mix(in srgb, var(--view-accent) 4%, var(--surface));
+    border: 1px dashed var(--topic-color, var(--border)); border-radius: inherit;
+    background: color-mix(in srgb, var(--topic-color, var(--text-secondary)) 6%, var(--surface));
   }
-  .canvas-group-header { display: flex; gap: 8px; align-items: center; height: 32px; pointer-events: auto; }
+  .canvas-group-header { display: flex; gap: 8px; align-items: center; height: 32px; pointer-events: auto; cursor: default; }
   .canvas-group-header input { min-width: 0; width: 240px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; }
+  .canvas-group-header .topic-color-trigger { flex-shrink: 0; margin: 0; }
+  .canvas-resize {
+    position: absolute; right: 0; bottom: 0; z-index: 3; display: grid; place-items: center;
+    width: 32px; height: 32px; padding: 4px; touch-action: none; pointer-events: auto; cursor: nwse-resize;
+    transform: translate(50%, 50%) scale(var(--canvas-inverse-zoom, 1));
+  }
+  .canvas-resize.canvas-moving { cursor: nwse-resize; }
   .canvas-group-header .btn { white-space: nowrap; }
   .canvas-group:has(.canvas-moving) { outline: 2px solid var(--view-accent); }
   #canvasArrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; color: var(--view-accent); }
@@ -795,6 +814,8 @@
     .topic-color-trigger { width: 44px; height: 44px; }
     .canvas-port { width: 44px; height: 44px; }
     .canvas-arrow-hit { stroke-width: 44; }
+    .canvas-select, .canvas-resize { width: 44px; height: 44px; }
+    #topicCanvasViewPanel.canvas-expanded { inset: 6px; padding: 8px; }
   }
 
   @media (min-width: 701px) {
@@ -1068,8 +1089,9 @@
       <button class="btn" id="canvasZoomOut" aria-label="Zoom out" title="Zoom out">−</button>
       <button class="btn" id="canvasZoomReset" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
       <button class="btn" id="canvasZoomIn" aria-label="Zoom in" title="Zoom in">+</button>
+      <button class="btn" id="canvasExpand" aria-label="Expand canvas" title="Expand canvas" aria-pressed="false"></button>
     </div>
-    <p id="canvasHelp">Drag a card to move it; Shift-drag or double-click to select text. Drag an edge dot to another card to connect, or tap a dot then a card. Select an arrow, then use the trash icon or Delete/Backspace to remove it. Keyboard: focus a card, Space to pick up, arrows to move, Enter to save; Escape cancels. Ctrl/⌘ + wheel zooms.</p>
+    <p id="canvasHelp">Drag empty space to pan; drag a card to move it. Shift-click or use checkboxes to select several cards; Shift-drag selects text. Drag an edge dot to connect. Select an arrow, then use the trash icon or Delete/Backspace to remove it. Drag a group's corner to resize. Keyboard: Space picks up a card or resize handle, arrows adjust, Enter saves; Escape cancels. Ctrl/⌘ + wheel zooms.</p>
     <div id="canvasViewport" tabindex="0" role="region" aria-label="Discussion canvas" aria-describedby="canvasHelp">
       <div id="canvasSizer"><div id="topicCanvas"></div></div>
     </div>
@@ -1462,7 +1484,11 @@
       }
       groupIds.add(group.id);
       members.set(group.id, []);
-      return { id: group.id, title: group.title, x: group.x, y: group.y, width: group.width, height: group.height };
+      if (group.color !== undefined && (typeof group.color !== 'string' || !Object.hasOwn(TOPIC_COLORS, group.color))) {
+        throw new Error('Invalid canvas group color');
+      }
+      return { id: group.id, title: group.title, x: group.x, y: group.y, width: group.width, height: group.height,
+        ...(group.color !== undefined ? { color: group.color } : {}) };
     });
     const positions = data.positions.map(position => {
       if (!position || !ids.has(position.topicId) || positioned.has(position.topicId) ||
@@ -2706,32 +2732,55 @@
       if (value) card.dataset.topicColor = value;
       else delete card.dataset.topicColor;
     }
-    document.querySelectorAll('[data-color-topic]').forEach(control => {
-      if (control.dataset.colorTopic !== topic.id) return;
+    updateColorControls(topic, value);
+    saveData();
+  }
+
+  function updateColorControls(item, value, group = false) {
+    document.querySelectorAll(group ? '[data-color-group]' : '[data-color-topic]').forEach(control => {
+      if (control.dataset[group ? 'colorGroup' : 'colorTopic'] !== item.id) return;
       if (control instanceof HTMLInputElement) control.checked = control.value === value;
       else {
-        control.setAttribute('aria-label', 'Color for ' + topic.title + ': ' + (TOPIC_COLORS[value] || 'No color'));
+        control.setAttribute('aria-label', 'Color for ' + (group ? 'group ' : '') + item.title + ': ' + (TOPIC_COLORS[value] || 'No color'));
         const swatch = control.querySelector('.topic-color-swatch');
         if (value) swatch.dataset.topicColor = value;
         else delete swatch.dataset.topicColor;
       }
     });
-    saveData();
   }
 
-  function createTopicPalette(topic, name) {
+  function setCanvasGroupColor(id, value) {
+    const next = structuredClone(discussionCanvas);
+    const group = next.groups.find(group => group.id === id);
+    if ((group.color || '') === value) return;
+    if (value) group.color = value;
+    else delete group.color;
+    if (commitCanvas(next)) {
+      const frame = [...document.querySelectorAll('.canvas-group')].find(frame => frame.dataset.group === id);
+      if (value) frame.dataset.topicColor = value;
+      else delete frame.dataset.topicColor;
+      updateColorControls(group, value, true);
+    }
+  }
+
+  function createTopicPalette(topic, name, group = false) {
     const palette = document.createElement('div');
     palette.setAttribute('role', 'radiogroup');
-    palette.setAttribute('aria-label', 'Topic color');
+    palette.setAttribute('aria-label', group ? 'Group color' : 'Topic color');
     [['', 'No color'], ...Object.entries(TOPIC_COLORS)].forEach(([value, labelText]) => {
       const label = document.createElement('label');
       const radio = document.createElement('input');
       radio.type = 'radio';
       radio.name = name;
       radio.value = value;
-      radio.dataset.colorTopic = topic.id;
+      radio.dataset[group ? 'colorGroup' : 'colorTopic'] = topic.id;
       radio.checked = (topic.color || '') === value;
-      radio.addEventListener('change', () => { if (radio.checked) setTopicColor(topic, value); });
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          if (group) setCanvasGroupColor(topic.id, value);
+          else setTopicColor(topic, value);
+        }
+      });
       const swatch = document.createElement('span');
       swatch.className = 'topic-color-swatch';
       if (value) swatch.dataset.topicColor = value;
@@ -2743,6 +2792,7 @@
   }
 
   let topicColorReturn = null;
+  let topicColorAnchor = null;
   function closeTopicColor(restore = true) {
     const popup = document.getElementById('topicColorPopup');
     if (popup.classList.contains('hidden')) return;
@@ -2752,18 +2802,24 @@
       if (restore && topicColorReturn.isConnected) topicColorReturn.focus({ preventScroll: true });
     }
     topicColorReturn = null;
+    topicColorAnchor = null;
   }
 
-  function openTopicColor(topic, trigger, event) {
+  function openTopicColor(topic, trigger, event, group = false) {
+    endCanvasPan();
     cancelCanvasMove();
     cancelCanvasConnection(false);
     closeTopicColor(false);
     topicColorReturn = trigger;
     trigger.setAttribute('aria-expanded', 'true');
     const popup = document.getElementById('topicColorPopup');
-    document.getElementById('topicColorChoices').replaceChildren(createTopicPalette(topic, 'popup-topic-color'));
+    popup.setAttribute('aria-label', group ? 'Group color' : 'Topic color');
+    popup.querySelector('h3').textContent = group ? 'Group color' : 'Topic color';
+    const item = group ? discussionCanvas.groups.find(item => item.id === topic.id) : topic;
+    document.getElementById('topicColorChoices').replaceChildren(createTopicPalette(item, 'popup-topic-color', group));
     popup.classList.remove('hidden');
     const rect = trigger.getBoundingClientRect();
+    topicColorAnchor = { left: rect.left, top: rect.top };
     const x = event && event.clientX ? event.clientX : rect.left;
     const y = event && event.clientY ? event.clientY : rect.bottom;
     popup.style.left = Math.max(8, Math.min(x, window.innerWidth - popup.offsetWidth - 8)) + 'px';
@@ -2787,32 +2843,35 @@
       palette: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.6 1.6 0 0 1 1-2.8h2A4 4 0 0 0 21 10c-.6-4-4.6-7-9-7Z M7 10h.01 M10 7h.01 M14 7h.01 M17 10h.01',
       move: 'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3',
       trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+      expand: 'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6',
+      restore: 'M3 9h6V3 M15 3v6h6 M9 21v-6H3 M21 15h-6v6',
+      resize: 'M8 20L20 8 M14 20l6-6',
     };
     path.setAttribute('d', paths[name]);
     svg.append(path);
     return svg;
   }
 
-  function createColorTrigger(topic) {
+  function createColorTrigger(topic, group = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn topic-color-trigger';
-    button.dataset.colorTopic = topic.id;
-    button.setAttribute('aria-label', 'Color for ' + topic.title + ': ' + (TOPIC_COLORS[topic.color] || 'No color'));
+    button.dataset[group ? 'colorGroup' : 'colorTopic'] = topic.id;
+    button.setAttribute('aria-label', 'Color for ' + (group ? 'group ' : '') + topic.title + ': ' + (TOPIC_COLORS[topic.color] || 'No color'));
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-expanded', 'false');
-    button.title = 'Select color (click or right-click)';
+    button.title = group ? 'Select group color' : 'Select color (click or right-click)';
     const swatch = document.createElement('span');
     swatch.className = 'topic-color-swatch';
     swatch.setAttribute('aria-hidden', 'true');
     if (topic.color) swatch.dataset.topicColor = topic.color;
     swatch.append(createUiIcon('palette'));
     button.append(swatch);
-    button.addEventListener('click', () => openTopicColor(topic, button));
+    button.addEventListener('click', () => openTopicColor(topic, button, null, group));
     button.addEventListener('contextmenu', event => {
       if (window.getSelection().toString()) return;
       event.preventDefault();
-      openTopicColor(topic, button, event);
+      openTopicColor(topic, button, event, group);
     });
     return button;
   }
@@ -2828,10 +2887,14 @@
   });
   window.addEventListener('resize', () => closeTopicColor());
   document.addEventListener('scroll', event => {
-    if (!document.getElementById('topicColorPopup').contains(event.target)) closeTopicColor();
+    if (topicColorReturn && !document.getElementById('topicColorPopup').contains(event.target)) {
+      const rect = topicColorReturn.getBoundingClientRect();
+      if (rect.left !== topicColorAnchor.left || rect.top !== topicColorAnchor.top) closeTopicColor();
+    }
   }, true);
 
   function renderTopics(refresh = false) {
+    endCanvasPan();
     clearCanvasArrowSelection();
     closeTopicColor(false);
     cancelCanvasMove();
@@ -2982,6 +3045,7 @@
     }));
     document.getElementById('topicCount').textContent = visible.length;
     const canvas = topicView === 'canvas';
+    if (!canvas) { setCanvasExpanded(false, false); selectCanvasTopic(null); }
     document.getElementById('topicListPanel').classList.toggle('hidden', canvas);
     document.getElementById('topicCanvasViewPanel').classList.toggle('hidden', !canvas);
     document.getElementById('addCanvasGroup').classList.toggle('hidden', !canvas);
@@ -3103,13 +3167,24 @@
   }
 
   let canvasMove = null;
-  let selectedCanvasTopic = null;
+  let canvasPan = null;
+  const selectedCanvasTopics = new Set();
+  let canvasExpanded = null;
   let selectedCanvasArrow = null;
-  const canvasInteractive = 'button, input, textarea, select, summary, a, [contenteditable="true"], .topic-actions';
-  function selectCanvasTopic(id) {
+  const canvasInteractive = 'button, input, textarea, select, summary, a, [contenteditable="true"], .topic-actions, .canvas-select';
+  function selectCanvasTopic(id, toggle = false) {
     if (id !== null) clearCanvasArrowSelection();
-    selectedCanvasTopic = id;
-    document.querySelectorAll('.canvas-card').forEach(card => card.classList.toggle('canvas-selected', card.dataset.topic === id));
+    if (id === null || !toggle) selectedCanvasTopics.clear();
+    if (id !== null) {
+      if (toggle && selectedCanvasTopics.has(id)) selectedCanvasTopics.delete(id);
+      else selectedCanvasTopics.add(id);
+    }
+    document.querySelectorAll('.canvas-card').forEach(card => {
+      const selected = selectedCanvasTopics.has(card.dataset.topic);
+      card.classList.toggle('canvas-selected', selected);
+      card.querySelector('.canvas-select input').checked = selected;
+    });
+    if (id !== null) announceCanvas(selectedCanvasTopics.size + ' topics selected.');
   }
   function clearCanvasArrowSelection() {
     selectedCanvasArrow = null;
@@ -3185,9 +3260,58 @@
     return { x: (clientX - rect.left - viewport.clientLeft + viewport.scrollLeft) / canvasZoom,
       y: (clientY - rect.top - viewport.clientTop + viewport.scrollTop) / canvasZoom };
   }
+  function setCanvasExpanded(expanded, restoreFocus = true) {
+    if (expanded === Boolean(canvasExpanded)) return;
+    endCanvasPan();
+    cancelCanvasMove();
+    cancelCanvasConnection(false);
+    closeTopicColor(false);
+    const panel = document.getElementById('topicCanvasViewPanel');
+    const viewport = document.getElementById('canvasViewport');
+    const button = document.getElementById('canvasExpand');
+    const add = document.getElementById('addCanvasGroup');
+    let left = viewport.scrollLeft, top = viewport.scrollTop;
+    if (expanded) {
+      canvasExpanded = { x: window.scrollX, y: window.scrollY, left, top, zoom: canvasZoom,
+        addParent: add.parentElement, addNext: add.nextSibling };
+      panel.querySelector('.canvas-toolbar').prepend(add);
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      panel.setAttribute('aria-label', 'Expanded discussion canvas');
+    } else {
+      const state = canvasExpanded;
+      state.addParent.insertBefore(add, state.addNext);
+      if (canvasZoom === state.zoom && left === state.expandedLeft && top === state.expandedTop) {
+        left = state.left; top = state.top;
+      }
+      panel.removeAttribute('role');
+      panel.removeAttribute('aria-modal');
+      panel.removeAttribute('aria-label');
+    }
+    panel.classList.toggle('canvas-expanded', expanded);
+    document.body.classList.toggle('canvas-expanded', expanded);
+    viewport.scrollLeft = left; viewport.scrollTop = top;
+    button.replaceChildren(createUiIcon(expanded ? 'restore' : 'expand'));
+    button.setAttribute('aria-pressed', String(expanded));
+    button.setAttribute('aria-label', expanded ? 'Restore canvas size' : 'Expand canvas');
+    button.title = expanded ? 'Restore canvas size' : 'Expand canvas';
+    if (expanded) {
+      canvasExpanded.expandedLeft = viewport.scrollLeft;
+      canvasExpanded.expandedTop = viewport.scrollTop;
+      button.focus({ preventScroll: true });
+    } else {
+      const state = canvasExpanded;
+      canvasExpanded = null;
+      window.scrollTo(state.x, state.y);
+      if (restoreFocus) button.focus({ preventScroll: true });
+    }
+  }
+  document.getElementById('canvasExpand').append(createUiIcon('expand'));
+  document.getElementById('canvasExpand').addEventListener('click', () => setCanvasExpanded(!canvasExpanded));
   function setCanvasZoom(value, clientX, clientY) {
     const next = Math.max(0.25, Math.min(2, Math.round(value * 100) / 100));
     if (next === canvasZoom) return;
+    endCanvasPan();
     const viewport = document.getElementById('canvasViewport');
     const rect = viewport.getBoundingClientRect();
     const anchorX = clientX === undefined ? rect.left + viewport.clientLeft + viewport.clientWidth / 2 : clientX;
@@ -3212,6 +3336,56 @@
     setCanvasZoom(canvasZoom * Math.exp(-event.deltaY * 0.002), event.clientX, event.clientY);
   }, { passive: false });
 
+  function endCanvasPan(cancel = false) {
+    if (!canvasPan) return;
+    const pan = canvasPan;
+    canvasPan = null;
+    const viewport = document.getElementById('canvasViewport');
+    viewport.classList.remove('canvas-panning');
+    if (cancel) { viewport.scrollLeft = pan.left; viewport.scrollTop = pan.top; }
+    if (viewport.hasPointerCapture(pan.pointerId)) viewport.releasePointerCapture(pan.pointerId);
+  }
+  document.getElementById('canvasViewport').addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary ||
+        !event.target.matches('#canvasViewport, #canvasSizer, #topicCanvas, .canvas-empty')) return;
+    const viewport = event.currentTarget, rect = viewport.getBoundingClientRect();
+    const x = event.clientX - rect.left - viewport.clientLeft, y = event.clientY - rect.top - viewport.clientTop;
+    if (x < 0 || y < 0 || x >= viewport.clientWidth || y >= viewport.clientHeight) return;
+    selectCanvasTopic(null);
+    clearCanvasArrowSelection();
+    cancelCanvasMove();
+    cancelCanvasConnection(false);
+    closeTopicColor(false);
+    if (event.pointerType !== 'mouse') return;
+    event.preventDefault();
+    endCanvasPan();
+    viewport.focus({ preventScroll: true });
+    window.getSelection().removeAllRanges();
+    canvasPan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      left: viewport.scrollLeft, top: viewport.scrollTop };
+    viewport.classList.add('canvas-panning');
+    viewport.setPointerCapture(event.pointerId);
+  });
+  document.getElementById('canvasViewport').addEventListener('pointermove', event => {
+    if (!canvasPan || canvasPan.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.currentTarget.scrollLeft = canvasPan.left - (event.clientX - canvasPan.x);
+    event.currentTarget.scrollTop = canvasPan.top - (event.clientY - canvasPan.y);
+  });
+  document.getElementById('canvasViewport').addEventListener('pointerup', event => {
+    if (canvasPan && canvasPan.pointerId === event.pointerId) endCanvasPan();
+  });
+  document.getElementById('canvasViewport').addEventListener('pointercancel', event => {
+    if (canvasPan && canvasPan.pointerId === event.pointerId) endCanvasPan(true);
+  });
+  document.getElementById('canvasViewport').addEventListener('lostpointercapture', event => {
+    if (canvasPan && canvasPan.pointerId === event.pointerId) endCanvasPan();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && canvasPan) { event.preventDefault(); endCanvasPan(true); }
+  });
+  window.addEventListener('blur', () => endCanvasPan());
+
   function announceCanvas(text) { document.getElementById('canvasAnnouncement').textContent = text; }
   function cancelCanvasMove() {
     if (!canvasMove) return;
@@ -3224,17 +3398,22 @@
   }
 
   function startCanvasMove(kind, id, handle, event = null) {
+    endCanvasPan();
     clearCanvasArrowSelection();
     cancelCanvasMove();
     cancelCanvasConnection(false);
     closeTopicColor(false);
     document.querySelectorAll('.canvas-card .topic-actions[open]').forEach(menu => { menu.open = false; });
     const original = structuredClone(discussionCanvas);
-    const target = kind === 'group' ? original.groups.find(group => group.id === id) :
+    if (kind !== 'topic') selectCanvasTopic(null);
+    else if (!selectedCanvasTopics.has(id)) selectCanvasTopic(id);
+    const target = kind !== 'topic' ? original.groups.find(group => group.id === id) :
       original.positions.find(position => position.topicId === id);
     if (!target) return;
-    const members = kind === 'group' ? original.positions.filter(position => position.groupId === id) : [target];
-    const extents = kind === 'group' ? { x: target.x, y: target.y, width: target.width, height: target.height } :
+    const members = kind === 'resize' ? [] : kind === 'group' ? original.positions.filter(position => position.groupId === id) :
+      selectedCanvasTopics.has(id) && selectedCanvasTopics.size > 1 ?
+        original.positions.filter(position => selectedCanvasTopics.has(position.topicId)) : [target];
+    const extents = kind !== 'topic' ? { x: target.x, y: target.y, width: target.width, height: target.height } :
       { x: target.x, y: target.y, width: CARD_WIDTH, height: CARD_HEIGHT };
     const viewport = document.getElementById('canvasViewport');
     canvasMove = { kind, id, handle, original, next: structuredClone(original), members: members.map(p => p.topicId),
@@ -3242,9 +3421,23 @@
       maxY: CANVAS_LIMIT - extents.y - extents.height, dx: 0, dy: 0,
       pointerId: event ? event.pointerId : null, startX: event ? event.clientX : 0,
       startY: event ? event.clientY : 0, scrollX: viewport.scrollLeft, scrollY: viewport.scrollTop };
+    if (kind === 'resize') {
+      const contained = original.positions.filter(position => position.groupId === id);
+      canvasMove.minX = Math.max(340, ...contained.map(position => position.x + CARD_WIDTH - target.x)) - target.width;
+      canvasMove.minY = Math.max(320, ...contained.map(position => position.y + CARD_HEIGHT - target.y)) - target.height;
+    } else if (kind === 'topic' && members.length > 1) {
+      for (const position of members) {
+        const frame = original.groups.find(group => group.id === position.groupId);
+        canvasMove.minX = Math.max(canvasMove.minX, (frame ? frame.x : 0) - position.x);
+        canvasMove.minY = Math.max(canvasMove.minY, (frame ? frame.y + 48 : 0) - position.y);
+        canvasMove.maxX = Math.min(canvasMove.maxX, (frame ? frame.x + frame.width : CANVAS_LIMIT) - position.x - CARD_WIDTH);
+        canvasMove.maxY = Math.min(canvasMove.maxY, (frame ? frame.y + frame.height : CANVAS_LIMIT) - position.y - CARD_HEIGHT);
+      }
+    }
     if (!event) handle.classList.add('canvas-moving');
     if (handle instanceof HTMLButtonElement) handle.setAttribute('aria-pressed', 'true');
-    announceCanvas('Picked up. Arrow keys move; Enter saves; Escape cancels.');
+    announceCanvas(kind === 'resize' ? 'Resizing. Arrow keys adjust; Enter saves; Escape cancels.' :
+      'Picked up. Arrow keys move; Enter saves; Escape cancels.');
   }
 
   function previewCanvasMove(dx, dy) {
@@ -3260,6 +3453,9 @@
     if (move.kind === 'group') {
       const group = move.next.groups.find(group => group.id === move.id);
       group.x += move.dx; group.y += move.dy;
+    } else if (move.kind === 'resize') {
+      const group = move.next.groups.find(group => group.id === move.id);
+      group.width += move.dx; group.height += move.dy;
     }
     paintCanvas(move.next);
   }
@@ -3271,7 +3467,7 @@
     move.handle.classList.remove('canvas-moving');
     if (move.handle instanceof HTMLButtonElement) move.handle.setAttribute('aria-pressed', 'false');
     if (!move.dx && !move.dy) { paintCanvas(); return; }
-    if (move.kind === 'topic') {
+    if (move.kind === 'topic' && move.members.length === 1) {
       const position = move.next.positions.find(position => position.topicId === move.id);
       const group = [...move.next.groups].reverse().find(group =>
         position.x + CARD_WIDTH / 2 >= group.x && position.x + CARD_WIDTH / 2 <= group.x + group.width &&
@@ -3287,21 +3483,21 @@
       const handle = [...document.querySelectorAll('[data-canvas-move]')].find(handle =>
         handle.dataset.canvasMove === move.kind && handle.dataset.moveId === move.id);
       if (handle) handle.focus({ preventScroll: true });
-      announceCanvas('Position saved.');
+      announceCanvas(move.kind === 'resize' ? 'Group size saved.' : 'Position saved.');
     } else paintCanvas();
   }
 
   function createCanvasHandle(kind, id, label) {
-    const handle = canvasButton('', () => {}, 'btn canvas-move');
-    handle.append(createUiIcon('move'));
-    handle.title = 'Move ' + label;
+    const handle = canvasButton('', () => {}, kind === 'resize' ? 'btn canvas-resize' : 'btn canvas-move');
+    handle.append(createUiIcon(kind === 'resize' ? 'resize' : 'move'));
+    handle.title = (kind === 'resize' ? 'Resize ' : 'Move ') + label;
     return makeCanvasMovable(handle, kind, id, label);
   }
 
   function makeCanvasMovable(handle, kind, id, label) {
     handle.dataset.canvasMove = kind;
     handle.dataset.moveId = id;
-    handle.setAttribute('aria-label', handle instanceof HTMLButtonElement ? 'Move ' + label : label);
+    handle.setAttribute('aria-label', handle instanceof HTMLButtonElement ? (kind === 'resize' ? 'Resize ' : 'Move ') + label : label);
     if (handle instanceof HTMLButtonElement) handle.setAttribute('aria-pressed', 'false');
     handle.setAttribute('aria-describedby', 'canvasHelp');
     handle.addEventListener('pointerdown', event => {
@@ -3309,9 +3505,10 @@
       if (canvasConnection || (event.target !== handle && event.target.closest(canvasInteractive)) ||
           event.shiftKey || window.getSelection().toString()) return;
       if (handle instanceof HTMLButtonElement) event.preventDefault();
-      if (kind === 'topic') selectCanvasTopic(id);
+      if (kind === 'topic' && !selectedCanvasTopics.has(id)) selectCanvasTopic(id);
       handle.focus({ preventScroll: true });
       startCanvasMove(kind, id, handle, event);
+      if (handle instanceof HTMLButtonElement) handle.setPointerCapture(event.pointerId);
     });
     handle.addEventListener('pointermove', event => {
       if (!canvasMove || canvasMove.pointerId !== event.pointerId || canvasMove.handle !== handle) return;
@@ -3329,11 +3526,22 @@
       if (canvasMove && canvasMove.pointerId === event.pointerId && canvasMove.handle === handle) finishCanvasMove();
     });
     handle.addEventListener('pointercancel', cancelCanvasMove);
-    handle.addEventListener('lostpointercapture', () => {
-      if (canvasMove && canvasMove.pointerId !== null) cancelCanvasMove();
+    handle.addEventListener('lostpointercapture', event => {
+      if (event.target === handle && canvasMove && canvasMove.pointerId !== null) cancelCanvasMove();
     });
     handle.addEventListener('keydown', event => {
       if (event.target !== handle) return;
+      if (event.key === 'Escape') {
+        if (canvasMove || canvasConnection) {
+          event.preventDefault(); event.stopPropagation(); cancelCanvasMove(); cancelCanvasConnection();
+        } else if (selectedCanvasTopics.size && !canvasExpanded) {
+          event.preventDefault(); event.stopPropagation(); selectCanvasTopic(null);
+        }
+        return;
+      }
+      if (kind === 'topic' && event.shiftKey && [' ', 'Enter'].includes(event.key)) {
+        event.preventDefault(); event.stopPropagation(); selectCanvasTopic(id, true); return;
+      }
       if ([' ', 'Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
         event.preventDefault(); event.stopPropagation();
       } else return;
@@ -3352,9 +3560,10 @@
       previewCanvasMove(canvasMove.dx + (event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0),
         canvasMove.dy + (event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0));
       handle.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      const moved = kind === 'group' ? canvasMove.next.groups.find(g => g.id === id) :
+      const moved = kind !== 'topic' ? canvasMove.next.groups.find(g => g.id === id) :
         canvasMove.next.positions.find(p => p.topicId === id);
-      announceCanvas('Position ' + moved.x + ', ' + moved.y + '. Enter saves; Escape cancels.');
+      announceCanvas((kind === 'resize' ? 'Size ' + moved.width + ', ' + moved.height :
+        'Position ' + moved.x + ', ' + moved.y) + '. Enter saves; Escape cancels.');
     });
     handle.addEventListener('blur', () => { if (canvasMove && canvasMove.handle === handle && canvasMove.pointerId === null) cancelCanvasMove(); });
     return handle;
@@ -3557,6 +3766,8 @@
   function renderTopicCanvas(visible) {
     const board = document.getElementById('topicCanvas');
     board.replaceChildren();
+    const visibleIds = new Set(visible.map(topic => topic.id));
+    selectedCanvasTopics.forEach(id => { if (!visibleIds.has(id)) selectedCanvasTopics.delete(id); });
     if (!ensureCanvasPositions()) {
       const error = document.createElement('p');
       error.className = 'canvas-empty';
@@ -3568,6 +3779,7 @@
       const frame = document.createElement('section');
       frame.className = 'canvas-group';
       frame.dataset.group = group.id;
+      if (group.color) frame.dataset.topicColor = group.color;
       frame.setAttribute('aria-label', 'Group: ' + group.title);
       const header = document.createElement('div');
       header.className = 'canvas-group-header';
@@ -3590,8 +3802,8 @@
         next.positions.forEach(p => { if (p.groupId === group.id) delete p.groupId; });
         if (commitCanvas(next)) { renderTopics(); document.getElementById('addCanvasGroup').focus(); }
       });
-      header.append(createCanvasHandle('group', group.id, 'group ' + group.title), name, remove);
-      frame.append(header);
+      header.append(createCanvasHandle('group', group.id, 'group ' + group.title), name, createColorTrigger(group, true), remove);
+      frame.append(header, createCanvasHandle('resize', group.id, 'group ' + group.title));
       board.append(frame);
     }
     const svgNS = 'http://www.w3.org/2000/svg';
@@ -3607,7 +3819,6 @@
     head.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
     head.setAttribute('fill', 'currentColor');
     marker.append(head); defs.append(marker); svg.append(defs);
-    const visibleIds = new Set(visible.map(topic => topic.id));
     for (const arrow of discussionCanvas.arrows) {
       if (!visibleIds.has(arrow.from) || !visibleIds.has(arrow.to)) continue;
       const group = document.createElementNS(svgNS, 'g');
@@ -3643,21 +3854,42 @@
       const card = document.createElement('article');
       card.className = 'canvas-card'; card.dataset.topic = topic.id;
       card.tabIndex = 0;
-      card.classList.toggle('canvas-selected', selectedCanvasTopic === topic.id);
+      card.classList.toggle('canvas-selected', selectedCanvasTopics.has(topic.id));
       makeCanvasMovable(card, 'topic', topic.id, topic.title);
       card.setAttribute('aria-label', topic.title);
-      card.addEventListener('focus', () => selectCanvasTopic(topic.id));
+      let shiftStart = null, shiftDragged = false;
+      card.addEventListener('focus', () => { if (!shiftStart && !selectedCanvasTopics.size) selectCanvasTopic(topic.id); });
       card.addEventListener('dblclick', () => cancelCanvasMove());
+      card.addEventListener('pointerdown', event => {
+        shiftStart = event.shiftKey && !event.target.closest(canvasInteractive) ? { x: event.clientX, y: event.clientY } : null;
+        shiftDragged = false;
+      });
+      card.addEventListener('pointerup', event => {
+        if (shiftStart) shiftDragged = Math.abs(event.clientX - shiftStart.x) + Math.abs(event.clientY - shiftStart.y) >= 4;
+      });
       card.addEventListener('click', event => {
         if (event.target.closest(canvasInteractive)) return;
         if (canvasConnection) completeCanvasConnection(topic.id);
-        else selectCanvasTopic(topic.id);
+        else if (event.shiftKey && !shiftDragged) {
+          window.getSelection().removeAllRanges();
+          selectCanvasTopic(topic.id, true);
+        } else if (!event.shiftKey && !selectedCanvasTopics.has(topic.id)) selectCanvasTopic(topic.id);
+        shiftStart = null;
       });
       if (topic.color) card.dataset.topicColor = topic.color;
       const chrome = document.createElement('div');
       chrome.className = 'canvas-card-chrome';
       const color = createColorTrigger(topic);
-      chrome.append(color);
+      const selection = document.createElement('label');
+      selection.className = 'canvas-select';
+      selection.title = 'Select for multi-card movement';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = selectedCanvasTopics.has(topic.id);
+      check.setAttribute('aria-label', 'Select ' + topic.title);
+      check.addEventListener('change', () => selectCanvasTopic(topic.id, true));
+      selection.append(check);
+      chrome.append(selection, color);
       const title = document.createElement('h3');
       title.textContent = topic.title;
       title.title = topic.title;
@@ -3833,6 +4065,8 @@
   document.getElementById('topicsTab').addEventListener('click', () => setTrackerView(true));
   document.getElementById('configTab').addEventListener('click', () => setTrackerView('config'));
   function setTrackerView(topics) {
+    if (topics !== true) setCanvasExpanded(false, false);
+    endCanvasPan();
     cancelCanvasMove();
     cancelCanvasConnection(false);
     closeTopicColor(false);
@@ -5405,6 +5639,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (document.querySelector('.multi-filter[open], .modal-overlay.show')) e.preventDefault();
       document.querySelectorAll('.multi-filter[open]').forEach(root => { root.open = false; });
       document.querySelectorAll('.modal-overlay.show').forEach(closeModal);
     }
@@ -5423,10 +5658,27 @@
         }
       }
     }
-    if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+    if (e.key === '/' && !canvasExpanded && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
       e.preventDefault();
       document.getElementById(document.body.dataset.view === 'config' ? 'configName' :
         document.body.dataset.view === 'discussion' ? 'topicSearch' : 'search').focus();
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (!canvasExpanded || event.defaultPrevented || document.querySelector('.modal-overlay.show')) return;
+    const panel = document.getElementById('topicCanvasViewPanel');
+    if (event.key === 'Escape') {
+      const menu = panel.querySelector('.topic-actions[open]');
+      event.preventDefault();
+      if (menu) { menu.open = false; menu.querySelector('summary').focus(); }
+      else setCanvasExpanded(false);
+    } else if (event.key === 'Tab') {
+      const popup = document.getElementById('topicColorPopup');
+      const nodes = [...panel.querySelectorAll('button, input, select, textarea, summary, [tabindex="0"]'),
+        ...popup.querySelectorAll('input:checked')].filter(node => !node.disabled && node.getClientRects().length);
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   });
 
