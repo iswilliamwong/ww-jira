@@ -839,6 +839,11 @@
   .canvas-group.canvas-collapsed { padding: 0; }
   .canvas-collapsed .canvas-group-header { height: 100%; padding: 0 8px; }
   .canvas-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .canvas-collapsed .canvas-group-name {
+    flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent;
+    text-align: left; cursor: grab; touch-action: none; user-select: none;
+  }
+  .canvas-collapsed .canvas-group-name.canvas-moving { cursor: grabbing; }
   .canvas-group:has(.canvas-moving) { outline: 2px solid var(--view-accent); }
   #canvasArrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; color: var(--view-accent); }
   .canvas-arrow-hit { pointer-events: stroke; stroke: transparent; stroke-width: 20; fill: none; cursor: pointer; outline: none; }
@@ -1401,9 +1406,10 @@
 
   let DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
   let TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
-  const TOPIC_COLORS = { blue: 'Blue', purple: 'Purple', teal: 'Teal', green: 'Green', orange: 'Orange', pink: 'Pink' };
-  const GROUP_COLORS = { ...TOPIC_COLORS, slate: 'Slate', yellow: 'Yellow', red: 'Red',
+  const TOPIC_COLORS = { blue: 'Blue', purple: 'Purple', teal: 'Teal', green: 'Green', orange: 'Orange', pink: 'Pink',
+    slate: 'Slate', yellow: 'Yellow', red: 'Red',
     cyan: 'Cyan', lime: 'Lime', magenta: 'Magenta' };
+  const GROUP_COLORS = TOPIC_COLORS;
   const CONFIG_COLORS = {
     Neutral: 'var(--status-neutral)', Blue: 'var(--accent)', Amber: 'var(--status-amber)',
     Orange: 'var(--status-orange)', Purple: 'var(--status-purple)', Teal: 'var(--status-teal)',
@@ -3942,10 +3948,9 @@
       toggle.title = toggle.getAttribute('aria-label');
       header.append(toggle);
       if (folded) {
-        const title = document.createElement('span');
-        title.className = 'canvas-group-name';
-        title.textContent = group.title;
-        title.title = group.title;
+        const title = canvasButton(group.title, () => {}, 'btn canvas-group-name');
+        makeCanvasMovable(title, 'group', group.id, 'group ' + group.title);
+        title.title = 'Move group ' + group.title;
         header.append(title);
         frame.append(header);
         board.append(frame);

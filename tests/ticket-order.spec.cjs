@@ -2559,6 +2559,7 @@ test.describe('discussion canvas', () => {
     await page.mouse.up();
     expect(await position(page, 'a')).toMatchObject({ x: 120, y: 140 });
     expect(await position(page, 'b')).toMatchObject({ x: 436, y: 140 });
+    await card(page, 'c').scrollIntoViewIfNeeded();
     const c = await card(page, 'c').boundingBox();
     await page.mouse.move(c.x + 15, c.y + 30);
     await page.mouse.down();
@@ -2801,6 +2802,45 @@ test.describe('discussion canvas', () => {
     } finally { await context.close(); }
   });
 
+  test('collapsed group touch drag and cancellation retain toggle and topic palette access', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() } });
+      await canvas(page); await page.locator('#canvasExpand').tap();
+      const toggle = page.locator('.canvas-group-toggle');
+      await toggle.tap();
+      await page.locator('#canvasZoomOut').tap(); await page.locator('#canvasZoomOut').tap();
+      const grouped = await saved(page), client = await context.newCDPSession(page);
+      for (const cancel of [true, false]) {
+        const name = page.locator('.canvas-group-name');
+        await name.scrollIntoViewIfNeeded();
+        const box = await name.boundingBox(), x = box.x + 8, y = box.y + 4;
+        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await page.waitForTimeout(50);
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 20, y: y + 10 }] });
+        expect(await saved(page)).toEqual(grouped);
+        await page.waitForTimeout(50);
+        await client.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+        if (cancel) expect(await saved(page)).toEqual(grouped);
+      }
+      const after = await saved(page);
+      expect(after.discussionCanvas.groups[0]).toEqual({ ...grouped.discussionCanvas.groups[0], x: 64, y: 44 });
+      expect(after.discussionCanvas.positions).toEqual(grouped.discussionCanvas.positions.map(p =>
+        p.groupId === 'g' ? { ...p, x: p.x + 40, y: p.y + 20 } : p));
+      await client.detach();
+      await toggle.tap();
+      await expect(card(page, 'a')).toBeVisible();
+      expect(await saved(page)).toEqual(after);
+      await card(page, 'a').locator('.topic-color-trigger').tap();
+      await page.getByRole('dialog', { name: 'Topic color', exact: true }).getByRole('radio', { name: 'Cyan', exact: true }).tap();
+      await page.keyboard.press('Escape');
+      await expect(card(page, 'a')).toHaveAttribute('data-topic-color', 'cyan');
+      expect((await saved(page)).discussionCanvas.groups[0].color).toBeUndefined();
+      await page.locator('#canvasExpand').tap();
+    } finally { await context.close(); }
+  });
+
   test('multi-selection keeps offsets and membership, cancels safely, and drops filtered selections', async ({ page }) => {
     const fixture = layout();
     fixture.groups[0].width = 1000;
@@ -3021,7 +3061,8 @@ test.describe('discussion canvas', () => {
     await frame.getByRole('button', { name: 'Collapse group Planning', exact: true }).click();
     await expect(card(page, 'a')).toHaveCount(0); await expect(card(page, 'b')).toHaveCount(0);
     for (const id of ['c', 'd']) await expect(card(page, id).getByRole('checkbox')).toBeChecked();
-    await expect(frame.locator('[data-canvas-move]')).toHaveCount(0);
+    await expect(frame.locator('[data-canvas-move="group"]')).toHaveCount(1);
+    await expect(frame.locator('[data-canvas-move="resize"]')).toHaveCount(0);
     await expect(other.locator('.canvas-group-toggle')).toHaveAttribute('aria-expanded', 'true');
     await expect(arrowHit(page, 'a', 'c')).toHaveCount(0);
     await expect(arrowHit(page, 'c', 'd')).toHaveCount(1);
@@ -3061,7 +3102,92 @@ test.describe('discussion canvas', () => {
     expect(errors).toEqual([]);
   });
 
-  test('extended group palette preserves every color without extending topic colors', async ({ page, browser }, testInfo) => {
+  for (const expanded of [false, true]) {
+    test('collapsed group moves all members and saves only on completion ' + (expanded ? 'expanded' : 'normal'), async ({ page }) => {
+      const time = new Date('2026-06-01T12:00:00Z');
+      await page.clock.install({ time }); await page.clock.pauseAt(time);
+      const state = snapshot([], { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() });
+      const { remote, errors } = await boot(page, [], { github: true, state, remote: { state } });
+      await connect(page); await canvas(page);
+      await page.locator('#topicSearch').fill('Topic a');
+      await page.locator('#canvasZoomOut').click(); await page.locator('#canvasZoomOut').click();
+      if (expanded) await page.locator('#canvasExpand').click();
+      const frame = page.locator('.canvas-group[data-group="g"]');
+      await frame.locator('.canvas-group-toggle').click();
+      const strip = frame.locator('[data-canvas-move="group"]'), before = await saved(page);
+      await expect(card(page, 'a')).toHaveCount(0);
+      for (const cancel of [true, false]) {
+        const box = await frame.locator('.canvas-group-name').boundingBox();
+        await page.mouse.move(box.x + 10, box.y + 5); await page.mouse.down();
+        await page.mouse.move(box.x + 40, box.y + 25, { steps: 4 });
+        expect(await saved(page)).toEqual(before);
+        if (cancel) await page.keyboard.press('Escape');
+        await page.mouse.up();
+        if (cancel) expect(await saved(page)).toEqual(before);
+      }
+      const moved = (await saved(page)).discussionCanvas;
+      expect(moved.groups[0]).toEqual({ ...state.discussionCanvas.groups[0], x: 84, y: 64 });
+      expect(moved.positions).toEqual(state.discussionCanvas.positions.map(p => p.groupId === 'g' ? { ...p, x: p.x + 60, y: p.y + 40 } : p));
+      expect(moved.arrows).toEqual(state.discussionCanvas.arrows);
+      await keyMove(page, strip, 'ArrowRight', 'Escape');
+      expect((await saved(page)).discussionCanvas).toEqual(moved);
+      await keyMove(page, strip, 'ArrowRight');
+      expect((await saved(page)).discussionCanvas.groups[0].x).toBe(104);
+      expect(remote.writes).toHaveLength(0);
+      await page.clock.runFor(45000);
+      await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+      expect(remote.writes).toHaveLength(1);
+      expect(remote.state.discussionCanvas).toEqual((await saved(page)).discussionCanvas);
+      await page.reload(); await page.locator('#topicsTab').click();
+      await expect(frame.locator('.canvas-group-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await frame.locator('.canvas-group-toggle').click();
+      await expect(card(page, 'a')).toHaveCount(1); await expect(card(page, 'b')).toHaveCount(0);
+      await page.locator('#topicSearch').fill('');
+      await expect(card(page, 'b')).toHaveCount(1);
+      await expect(arrowHit(page, 'a', 'c')).toHaveCount(1);
+      expect((await saved(page)).discussionCanvas).toEqual(remote.state.discussionCanvas);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('collapsed group keyboard bounds use full frame rather than compact size', async ({ page }) => {
+    await boot(page, [], { state: { discussionCanvas: { positions: [], arrows: [],
+      groups: [{ id: 'g', title: 'Edge', x: 7352, y: 7640, width: 648, height: 360 }] } } });
+    await canvas(page);
+    await page.locator('.canvas-group-toggle').click();
+    const strip = page.locator('.canvas-collapsed [data-canvas-move="group"]'), before = await saved(page);
+    await keyMove(page, strip, 'Shift+ArrowRight'); await keyMove(page, strip, 'Shift+ArrowDown');
+    expect(await saved(page)).toEqual(before);
+    await keyMove(page, strip, 'ArrowLeft');
+    expect((await saved(page)).discussionCanvas.groups[0]).toMatchObject({ x: 7332, y: 7640, width: 648, height: 360 });
+  });
+
+  test('new topic colors are shared by List and Canvas but independent of group color', async ({ page }) => {
+    const fixture = layout();
+    fixture.groups[0].color = 'purple';
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: fixture } });
+    await canvas(page);
+    for (const name of ['Slate', 'Yellow', 'Red', 'Cyan', 'Lime', 'Magenta']) {
+      await card(page, 'a').locator('.topic-color-trigger').click();
+      await page.getByRole('dialog', { name: 'Topic color', exact: true }).getByRole('radio', { name, exact: true }).check();
+      await page.keyboard.press('Escape');
+      await expect(card(page, 'a')).toHaveAttribute('data-topic-color', name.toLowerCase());
+      await page.locator('#topicListView').click();
+      await expect(topicRow(page, 'a').locator('[data-topic-field="title"]')).toHaveAttribute('aria-description', 'Topic color: ' + name);
+      await topicRow(page, 'a').locator('.topic-color-trigger').click();
+      await expect(page.getByRole('dialog', { name: 'Topic color', exact: true }).getByRole('radio', { name, exact: true })).toBeChecked();
+      await page.keyboard.press('Escape'); await page.locator('#topicCanvasView').click();
+    }
+    expect((await saved(page)).discussionCanvas).toEqual(fixture);
+    await page.locator('.canvas-group .topic-color-trigger').click();
+    await page.getByRole('dialog', { name: 'Group color', exact: true }).getByRole('radio', { name: 'Lime', exact: true }).check();
+    await page.keyboard.press('Escape');
+    await expect(card(page, 'a')).toHaveAttribute('data-topic-color', 'magenta');
+    await page.reload(); await canvas(page);
+    await expect(card(page, 'a')).toHaveAttribute('data-topic-color', 'magenta');
+  });
+
+  test('shared twelve-color palette preserves independent group and topic colors', async ({ page, browser }, testInfo) => {
     const time = new Date('2026-06-01T12:00:00Z');
     await page.clock.install({ time }); await page.clock.pauseAt(time);
     const fixture = layout();
@@ -3117,9 +3243,8 @@ test.describe('discussion canvas', () => {
     await page.locator('#canvasExpand').click();
     await card(page, 'a').locator('.topic-color-trigger').click();
     const topicPalette = page.getByRole('dialog', { name: 'Topic color', exact: true });
-    await expect(topicPalette.getByRole('radio')).toHaveCount(7);
-    await expect(topicPalette.getByRole('radio', { name: 'Red', exact: true })).toHaveCount(0);
-    for (const name of ['Cyan', 'Lime', 'Magenta']) await expect(topicPalette.getByRole('radio', { name, exact: true })).toHaveCount(0);
+    await expect(topicPalette.getByRole('radio')).toHaveCount(13);
+    for (const name of colors) await expect(topicPalette.getByRole('radio', { name, exact: true })).toHaveCount(1);
     await page.keyboard.press('Escape');
     expect((await saved(page)).discussionTopics).toEqual(topics);
     await page.clock.runFor(45000);
@@ -3160,9 +3285,9 @@ test.describe('discussion canvas', () => {
         await page.setViewportSize({ width, height: 1000 });
         await page.emulateMedia({ colorScheme: scheme });
         const topics = [
-          topic('a', { title: 'Review onboarding flow', color: 'green', remarks: 'Confirm copy and validation with the team.' }),
-          topic('b', { title: 'Resolve access requirements', color: 'purple', priority: 'P1', remarks: 'Capture the decision before implementation.' }),
-          topic('c', { title: 'Prepare release checklist', color: 'orange', remarks: 'Depends on the agreed onboarding approach.' }),
+          topic('a', { title: 'Review onboarding flow', color: 'cyan', remarks: 'Confirm copy and validation with the team.' }),
+          topic('b', { title: 'Resolve access requirements', color: 'magenta', priority: 'P1', remarks: 'Capture the decision before implementation.' }),
+          topic('c', { title: 'Prepare release checklist', color: 'lime', remarks: 'Depends on the agreed onboarding approach.' }),
         ];
         const fixture = layout();
         fixture.groups[0].color = 'purple';
@@ -3193,6 +3318,10 @@ test.describe('discussion canvas', () => {
         await page.locator('#topicListView').click();
         await expect(page.locator('#removeCanvasArrow')).toBeHidden();
         await page.screenshot({ path: testInfo.outputPath('palette-list-' + width + '-' + scheme + '.png'), fullPage: true });
+        await topicRow(page, 'a').locator('.topic-color-trigger').click();
+        await expect(page.getByRole('dialog', { name: 'Topic color', exact: true })).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath('topic-palette-' + width + '-' + scheme + '.png') });
+        await page.keyboard.press('Escape');
         await page.locator('#topicCanvasView').click();
         await card(page, 'a').getByRole('checkbox').check();
         await card(page, 'b').getByRole('checkbox').check();
@@ -3205,6 +3334,7 @@ test.describe('discussion canvas', () => {
         await page.screenshot({ path: testInfo.outputPath('canvas-actions-' + width + '-' + scheme + '.png') });
         await page.keyboard.press('Escape');
         await page.locator('.canvas-group-toggle').click();
+        await keyMove(page, page.locator('.canvas-collapsed [data-canvas-move="group"]'), 'ArrowRight');
         await page.screenshot({ path: testInfo.outputPath('collapsed-canvas-' + width + '-' + scheme + '.png'), fullPage: true });
         expect(errors).toEqual([]);
       });
@@ -3213,8 +3343,8 @@ test.describe('discussion canvas', () => {
 });
 
 test.describe('discussion topic color', () => {
-  const colors = ['blue', 'purple', 'teal', 'green', 'orange', 'pink'];
-  const names = ['Blue', 'Purple', 'Teal', 'Green', 'Orange', 'Pink'];
+  const colors = ['blue', 'purple', 'teal', 'green', 'orange', 'pink', 'slate', 'yellow', 'red', 'cyan', 'lime', 'magenta'];
+  const names = ['Blue', 'Purple', 'Teal', 'Green', 'Orange', 'Pink', 'Slate', 'Yellow', 'Red', 'Cyan', 'Lime', 'Magenta'];
   async function openPalette(page, id) {
     const target = topicRow(page, id);
     await target.locator('.topic-actions > summary').click();
@@ -3256,7 +3386,7 @@ test.describe('discussion topic color', () => {
     await title.blur();
     await page.reload();
     await page.locator('#topicsTab').click();
-    await expect(title).toHaveAttribute('aria-description', 'Topic color: Pink');
+    await expect(title).toHaveAttribute('aria-description', 'Topic color: Magenta');
     const reopened = await openPalette(page, 'a');
     await reopened.getByRole('radio', { name: 'No color', exact: true }).check();
     expect((await saved(page)).discussionTopics).toEqual(topics);
@@ -3267,8 +3397,8 @@ test.describe('discussion topic color', () => {
   });
 
   test('editing, conversion, backup and import preserve live colors and original topic history', async ({ page, browser }) => {
-    const topics = [topic('a', { color: 'purple', priority: 'P1' }),
-      topic('b', { color: 'teal', title: Array(8).fill('Long topic title').join('\n') }), topic('c')];
+    const topics = [topic('a', { color: 'magenta', priority: 'P1' }),
+      topic('b', { color: 'lime', title: Array(8).fill('Long topic title').join('\n') }), topic('c')];
     await boot(page, [], { state: { discussionTopics: topics } });
     await page.locator('#topicsTab').click();
     await topicRow(page, 'a').locator('.topic-actions > summary').click();
@@ -3283,7 +3413,7 @@ test.describe('discussion topic color', () => {
     const longTitle = topicRow(page, 'b').locator('.topic-title .long-text-toggle');
     await longTitle.click();
     const palette = await openPalette(page, 'b');
-    for (const name of ['Pink', 'No color', 'Teal']) {
+    for (const name of ['Cyan', 'No color', 'Lime']) {
       await palette.getByRole('radio', { name, exact: true }).check();
       await expect(longTitle).toHaveText('Collapse');
       await expect(longTitle).toHaveAttribute('aria-expanded', 'true');
@@ -3304,7 +3434,7 @@ test.describe('discussion topic color', () => {
       expect((await saved(fresh)).tickets).toEqual(backup.tickets);
       expect((await saved(fresh)).discussionTopics).toEqual(backup.discussionTopics);
       await expect(topicRow(fresh, 'b').locator('[data-topic-field="title"]'))
-        .toHaveAttribute('aria-description', 'Topic color: Teal');
+        .toHaveAttribute('aria-description', 'Topic color: Lime');
     } finally { await context.close(); }
   });
 
@@ -3318,12 +3448,12 @@ test.describe('discussion topic color', () => {
     await connect(page);
     await page.locator('#topicsTab').click();
     const palette = await openPalette(page, 'a');
-    await palette.getByRole('radio', { name: 'Blue', exact: true }).check();
+    await palette.getByRole('radio', { name: 'Cyan', exact: true }).check();
     await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
     await page.clock.runFor(45000);
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
     expect(remote.writes).toHaveLength(1);
-    expect(remote.state.discussionTopics).toEqual([{ ...topics[0], color: 'blue' }, topics[1]]);
+    expect(remote.state.discussionTopics).toEqual([{ ...topics[0], color: 'cyan' }, topics[1]]);
     const context = await browser.newContext();
     try {
       const second = await context.newPage();
@@ -3331,22 +3461,22 @@ test.describe('discussion topic color', () => {
       await connect(second);
       await second.locator('#topicsTab').click();
       await expect(topicRow(second, 'a').locator('[data-topic-field="title"]'))
-        .toHaveAttribute('aria-description', 'Topic color: Blue');
+        .toHaveAttribute('aria-description', 'Topic color: Cyan');
     } finally { await context.close(); }
-    await palette.getByRole('radio', { name: 'Pink', exact: true }).check();
-    remote.state.discussionTopics[0].color = 'orange';
+    await palette.getByRole('radio', { name: 'Magenta', exact: true }).check();
+    remote.state.discussionTopics[0].color = 'lime';
     remote.sha = 'fixture-other-device';
     await page.clock.runFor(45000);
     await expect(page.locator('#githubSyncState')).toHaveText('Conflict');
     expect(remote.writes).toHaveLength(1);
     await page.locator('#loadGithubUpdates').click();
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
-    expect((await saved(page)).discussionTopics).toEqual([{ ...topics[0], color: 'orange' }, topics[1]]);
+    expect((await saved(page)).discussionTopics).toEqual([{ ...topics[0], color: 'lime' }, topics[1]]);
     await githubOptions(page);
     const download = page.waitForEvent('download');
     await page.locator('#exportConflictBackup').click();
     const recovery = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
-    expect(recovery.discussionTopics).toEqual([{ ...topics[0], color: 'pink' }, topics[1]]);
+    expect(recovery.discussionTopics).toEqual([{ ...topics[0], color: 'magenta' }, topics[1]]);
     const reset = await openPalette(page, 'a');
     await reset.getByRole('radio', { name: 'No color', exact: true }).check();
     await page.clock.runFor(30000);
@@ -3360,7 +3490,7 @@ test.describe('discussion topic color', () => {
     const topics = [topic('a', { color: 'blue' }), topic('b')];
     await boot(page, [ticket(1)], { state: { discussionTopics: topics } });
     const before = await saved(page);
-    for (const color of ['', null, 2, {}, ['blue'], 'Blue', 'red', 'constructor', '#ffffff']) {
+    for (const color of ['', null, 2, {}, ['blue'], 'Blue', 'unknown', 'constructor', '#ffffff']) {
       for (const history of [false, true]) {
         const invalid = topic('invalid', { color });
         await importTickets(page, { tickets: history ? [ticket(2, { discussionTopic: invalid })] : [],
@@ -3376,7 +3506,7 @@ test.describe('discussion topic color', () => {
   });
 
   test('invalid recovery and remote colors are surfaced without overwriting browser data', async ({ page, browser }) => {
-    const invalid = topic('invalid', { color: 'red' });
+    const invalid = topic('invalid', { color: 'unknown' });
     await boot(page, [], { state: { discussionTopics: [invalid] } });
     await expect(page.locator('#htmlSaveStatus')).toContainText('Invalid topic color');
     expect((await saved(page)).discussionTopics).toEqual([invalid]);
@@ -3440,7 +3570,7 @@ test.describe('discussion topic color', () => {
             overflow: document.documentElement.scrollWidth > innerWidth };
         });
         expect(metrics.overflow).toBe(false);
-        expect(metrics.titleColors).toHaveLength(6);
+        expect(metrics.titleColors).toHaveLength(12);
         for (const result of metrics.titleColors) {
           expect(result.text, scheme + ' ' + result.color + ' text').toBeGreaterThanOrEqual(4.5);
           expect(result.marker, scheme + ' ' + result.color + ' marker').toBeGreaterThanOrEqual(3);

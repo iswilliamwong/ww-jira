@@ -159,8 +159,10 @@ keyboard. Escape cancels a drag. When filters are active, only visible topics
 exchange positions and hidden topics keep their slots. New topics appear last;
 editing, deleting or converting a topic keeps the remaining order.
 
-Click or right-click the topic's **palette icon** to select Blue, Purple, Teal,
-Green, Orange, Pink, or **No color** directly. In Canvas, right-clicking the
+Click or right-click the topic's **palette icon** to select one of **12 colors**:
+Blue, Purple, Teal, Green, Orange, Pink, Slate, Yellow, Red, Cyan, Lime or Magenta,
+or choose **No color**. List and Canvas share the same topic color; group color
+does not override it. In Canvas, right-clicking the
 non-editable title or top strip also opens the palette. Text editors, selected
 text, links and the rest of the page retain their native context menus.
 The palette icon under **Actions** remains available. Named radio choices work with Tab,
@@ -177,6 +179,9 @@ topic through browser recovery, GitHub sync/conflict recovery and JSON backups,
 and is retained in the original topic history when converted to a ticket.
 Importing the same topic ID with different content (including color) still
 reports a conflict rather than silently replacing it.
+Refresh all tabs and offline HTML copies before using the additional colors:
+older clients with the six-color palette reject newer names, including in
+converted-topic history. The data format version is unchanged.
 
 Color itself remains an optional topic field, readable from earlier formats.
 The canvas requires the newer formats described below. Refresh existing tabs
@@ -247,10 +252,12 @@ accept drops. Expanding restores the saved geometry, colors and connections,
 subject to the current filters. Collapse state is saved only in this browser
 by group ID, survives reload and never uploads. Hidden members leave the
 temporary selection and cannot be included by **Group selected**.
+Drag the collapsed group's name strip with mouse or touch to move the entire
+group, including hidden and filtered-out members. With the strip focused, press
+Space, use arrow keys (Shift for larger steps), then Enter to save or Escape
+to cancel. The expanded frame's full size determines movement bounds.
 
-A group's palette icon offers **12 colors** plus **No color**: the six topic
-colors plus **Slate**, **Yellow**, **Red**, **Cyan**, **Lime** and **Magenta**.
-Topic color choices are unchanged. Group
+A group's palette icon offers the same **12 colors** plus **No color**. Group
 color never changes the colors of its topics. It follows the existing shared
 save, sync, backup/import and conflict recovery flow as optional `group.color`,
 without a format-version change; older groups without it are neutral. Refresh
