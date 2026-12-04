@@ -275,6 +275,15 @@
   .github-indicator[data-kind="error"] { color: var(--danger); }
   .github-status-time { color: var(--text-secondary); font-size: 12px; }
   .github-status-detail { color: var(--danger); margin-top: 4px; }
+  .github-status-action {
+    padding: 0; border: 0; background: transparent; color: inherit;
+    font: inherit; text-decoration: underline; cursor: pointer;
+  }
+  .github-status-action:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .github-status-action:disabled { opacity: .6; cursor: default; }
+  @media (pointer: coarse), (max-width: 700px) {
+    .github-status-action { min-height: 44px; }
+  }
   .btn {
     padding: 8px 14px;
     border: 1px solid var(--view-accent);
@@ -1096,7 +1105,7 @@
     <span class="github-indicator" id="githubSyncState" data-kind="warn">Unsynced</span>
     <span class="github-status-time" id="githubLastSync"></span>
   </div>
-  <div class="github-status-detail hidden" id="githubStatusDetail"></div>
+  <div class="github-status-detail hidden" id="githubStatusDetail"><span id="githubStatusMessage"></span><span id="githubBatchMessage" class="hidden">Changes upload in 45-second batches. <button type="button" class="github-status-action" id="syncGithubNow">Upload to GitHub</button> sends browser changes now.</span></div>
 </div>
 <div class="filter-summary hidden" id="folderPathPanel">
   <label for="folderPathValue">Open HTML folder:</label>
@@ -2206,7 +2215,7 @@
     state.title = 'Compared with the latest successful GitHub check. Rechecked on return, every minute while visible, and before syncing.';
     document.getElementById('githubLastSync').textContent = lastGithubSyncAt ? 'Last sync: ' + new Date(lastGithubSyncAt).toLocaleString() : '';
     const detail = document.getElementById('githubStatusDetail');
-    detail.textContent = [
+    const message = [
       syncError, githubCheckError,
       githubRemoteChanged && !syncError.includes('Nothing was overwritten') ?
         (dirty ? 'Both versions changed. Upload paused; choose Replace with GitHub data to replace browser data and keep a local recovery copy, or use Backup JSON to reconcile.' : 'GitHub changed. Use Replace with GitHub data before uploading browser edits.') : '',
@@ -2215,15 +2224,18 @@
       connected && !navigator.onLine ? 'Reconnect to the internet to compare and sync.' :
         connected && !known && !githubBusy ? 'Use Connection & recovery > Check for updates to retry.' : '',
       connected && githubAutoPaused && !syncError && !githubCheckError ? 'Automatic sync is paused; retry Upload to GitHub.' : '',
-      connected && known && dirty && !githubBusy && !githubAutoPaused && !githubRemoteChanged &&
-        !topicDrafts.length && !recoveryNeedsRepair ?
-        'Changes upload in 45-second batches. Upload to GitHub sends browser changes now.' : '',
       !connected && !githubBusy ? 'Connect to compare with GitHub.' : ''
     ].filter(Boolean).join(' ');
-    detail.classList.toggle('hidden', !detail.textContent);
+    const showBatch = connected && known && dirty && !githubBusy && !githubAutoPaused && !githubRemoteChanged &&
+      !topicDrafts.length && !recoveryNeedsRepair;
+    document.getElementById('githubStatusMessage').textContent = message + (message && showBatch ? ' ' : '');
+    document.getElementById('githubBatchMessage').classList.toggle('hidden', !showBatch);
+    detail.classList.toggle('hidden', !message && !showBatch);
     document.getElementById('connectGithub').disabled = githubBusy;
     document.getElementById('rememberGithub').disabled = githubBusy;
-    document.getElementById('syncGithub').disabled = githubBusy || !known || matches || githubRemoteChanged || topicDrafts.length > 0 || recoveryNeedsRepair;
+    const uploadDisabled = githubBusy || !known || matches || githubRemoteChanged || topicDrafts.length > 0 || recoveryNeedsRepair;
+    document.getElementById('syncGithub').disabled = uploadDisabled;
+    document.getElementById('syncGithubNow').disabled = uploadDisabled;
     document.getElementById('checkGithubUpdates').disabled = githubBusy || !connected || !navigator.onLine;
     document.getElementById('resetBrowserData').disabled = githubBusy;
     const loadUpdates = document.getElementById('loadGithubUpdates');
@@ -2571,6 +2583,7 @@
     }
   }
   document.getElementById('syncGithub').addEventListener('click', syncGithub);
+  document.getElementById('syncGithubNow').addEventListener('click', syncGithub);
 
   document.getElementById('disconnectGithub').addEventListener('click', () => {
     clearTimeout(githubSyncTimer);
