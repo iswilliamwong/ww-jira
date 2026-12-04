@@ -692,7 +692,13 @@
   #topicsTable .review-old { color: var(--danger); }
   .topic-view-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .topic-view-bar .filter-summary { margin: 0 auto 0 0; }
-  .topic-color-trigger { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .topic-color-trigger { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 8px; margin-top: 4px; }
+  .ui-icon { width: 20px; height: 20px; flex: 0 0 20px; pointer-events: none; }
+  .topic-color-trigger .topic-color-swatch { width: 20px; height: 20px; flex: 0 0 20px; border: 0; border-radius: 0; background: none; color: var(--topic-color, var(--view-accent)); }
+  .topic-color-menu > summary .ui-icon { vertical-align: middle; }
+  .canvas-toolbar { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 8px; }
+  .canvas-toolbar .btn { min-height: 44px; min-width: 44px; }
+  #canvasZoomReset { min-width: 68px; font-variant-numeric: tabular-nums; }
   #topicColorPopup {
     position: fixed; z-index: 120; width: 200px; max-width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px); overflow: auto; margin: 0; padding: 8px;
@@ -706,23 +712,41 @@
     overflow: auto; overscroll-behavior: contain; max-width: 100%; height: 65vh; min-height: 360px;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
   }
-  #canvasViewport:focus-visible, .canvas-card button:focus-visible, .canvas-group button:focus-visible {
+  #canvasViewport:focus-visible, .canvas-card:focus-visible, .canvas-card button:focus-visible, .canvas-group button:focus-visible {
     outline: 2px solid var(--view-accent); outline-offset: 2px;
   }
-  #topicCanvas { position: relative; isolation: isolate; min-width: 100%; min-height: 100%; }
+  #canvasSizer { position: relative; min-width: 100%; min-height: 100%; overflow: clip; }
+  #topicCanvas { position: absolute; left: 0; top: 0; isolation: isolate; transform-origin: 0 0; }
   .canvas-card {
     position: absolute; width: 300px; height: 256px; padding: 12px;
     background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
-    display: flex; flex-direction: column; gap: 8px;
+    display: flex; flex-direction: column; gap: 8px; cursor: grab; touch-action: none;
   }
   .canvas-card[data-topic-color] {
     border-color: color-mix(in srgb, var(--topic-color) 50%, var(--border));
     background: color-mix(in srgb, var(--topic-color) 10%, var(--bg));
   }
-  .canvas-card-chrome { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .canvas-card-chrome { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
   .canvas-card .topic-color-trigger { margin: 0; }
   .canvas-move { touch-action: none; cursor: grab; min-height: 36px; }
   .canvas-moving { z-index: 4; outline: 2px solid var(--view-accent); }
+  .canvas-card.canvas-moving { cursor: grabbing; user-select: none; }
+  .canvas-card.canvas-selected { z-index: 2; outline: 2px solid var(--view-accent); outline-offset: 2px; }
+  .canvas-card button, .canvas-card summary, .canvas-card input, .canvas-card select { cursor: pointer; }
+  .canvas-port {
+    position: absolute; z-index: 3; display: grid; place-items: center;
+    width: 32px; height: 32px; padding: 0; border: 0; background: transparent; border-radius: 50%;
+    touch-action: none; cursor: crosshair; opacity: 0; pointer-events: none;
+    transform: translate(-50%, -50%) scale(var(--canvas-inverse-zoom, 1));
+  }
+  .canvas-port::after { content: ""; width: 12px; height: 12px; border: 2px solid var(--view-accent); border-radius: 50%; background: var(--bg); }
+  .canvas-card:hover .canvas-port, .canvas-card:focus-within .canvas-port, .canvas-selected .canvas-port { opacity: 1; pointer-events: auto; }
+  .canvas-port[data-side="left"] { left: 0; top: 50%; }
+  .canvas-port[data-side="right"] { left: 100%; top: 50%; }
+  .canvas-port[data-side="top"] { left: 50%; top: 0; }
+  .canvas-port[data-side="bottom"] { left: 50%; top: 100%; }
+  .canvas-port:hover::after, .canvas-port:focus-visible::after { background: var(--view-accent); }
+  .canvas-card.canvas-connection-target { outline: 3px solid var(--view-accent); outline-offset: 4px; }
   .canvas-moving .canvas-move { cursor: grabbing; }
   .canvas-card h3 { font-size: 15px; line-height: 1.4; font-weight: 600; }
   .canvas-card h3, .canvas-card .canvas-remarks {
@@ -756,6 +780,8 @@
   .canvas-empty { padding: 24px; font-size: 14px; color: var(--text-secondary); }
   @media (pointer: coarse), (max-width: 700px) {
     .canvas-move, .topic-color-trigger, #topicColorPopup label { min-height: 44px; }
+    .topic-color-trigger { width: 44px; height: 44px; }
+    .canvas-port { width: 44px; height: 44px; }
   }
 
   @media (min-width: 701px) {
@@ -1023,9 +1049,14 @@
     <button class="btn hidden" id="addCanvasGroup">+ Group</button>
   </div>
   <div id="topicCanvasViewPanel" class="hidden">
-    <p id="canvasHelp">Drag Move to arrange topics. Drop inside a frame to group; outside to ungroup. Keyboard: Space to pick up, arrows to move (Shift for larger steps), Enter to save, Escape to cancel. Use Actions to group or connect topics.</p>
+    <div class="canvas-toolbar" role="group" aria-label="Canvas zoom">
+      <button class="btn" id="canvasZoomOut" aria-label="Zoom out" title="Zoom out">−</button>
+      <button class="btn" id="canvasZoomReset" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
+      <button class="btn" id="canvasZoomIn" aria-label="Zoom in" title="Zoom in">+</button>
+    </div>
+    <p id="canvasHelp">Drag a card to move it; Shift-drag or double-click to select text. Drag an edge dot to another card to connect, or tap a dot then a card. Keyboard: focus a card, Space to pick up, arrows to move, Enter to save; Escape cancels. Ctrl/⌘ + wheel zooms.</p>
     <div id="canvasViewport" tabindex="0" role="region" aria-label="Discussion canvas" aria-describedby="canvasHelp">
-      <div id="topicCanvas"></div>
+      <div id="canvasSizer"><div id="topicCanvas"></div></div>
     </div>
     <span id="canvasAnnouncement" class="sr-only" role="status" aria-live="polite"></span>
   </div>
@@ -1194,6 +1225,8 @@
   let githubBusy = false;
   let githubOperation = '';
   let githubSyncTimer = null;
+  let githubBatchDueAt = null;
+  const GITHUB_BATCH_MS = 45000;
   let githubAutoPaused = false;
   let githubRemoteChanged = false;
   let githubCheckPending = false;
@@ -1248,6 +1281,7 @@
   let discussionTopics = [];
   let discussionCanvas = { positions: [], groups: [], arrows: [] };
   let topicView = 'list';
+  let canvasZoom = 1;
   const CANVAS_LIMIT = 8000;
   const CARD_WIDTH = 300;
   const CARD_HEIGHT = 256;
@@ -1608,6 +1642,8 @@
         if (!view || typeof view !== 'object' || Array.isArray(view)) throw new Error('Invalid saved view settings');
         const filters = view.filters || {};
         topicView = view.topicView === 'canvas' ? 'canvas' : 'list';
+        canvasZoom = typeof view.canvasZoom === 'number' && Number.isFinite(view.canvasZoom) &&
+          view.canvasZoom >= 0.25 && view.canvasZoom <= 2 ? view.canvasZoom : 1;
         searchTerm = typeof filters.searchTerm === 'string' ? filters.searchTerm : '';
         statusFilter = normalizeFilter(filters.statusFilter).filter(value => STATUS_OPTIONS.includes(value));
         prefixFilter = normalizeFilter(filters.prefixFilter);
@@ -1929,6 +1965,7 @@
         localStorage.setItem(VIEW_KEY, JSON.stringify({
           collapsed,
           topicView,
+          canvasZoom,
           hideDoneDefaultApplied: true,
           topicFilters: {
             search: document.getElementById('topicSearch').value,
@@ -2040,6 +2077,9 @@
       connected && !navigator.onLine ? 'Reconnect to the internet to compare and sync.' :
         connected && !known && !githubBusy ? 'Use Connection & recovery > Check for updates to retry.' : '',
       connected && githubAutoPaused && !syncError && !githubCheckError ? 'Automatic sync is paused; retry Browser → GitHub.' : '',
+      connected && known && dirty && !githubBusy && !githubAutoPaused && !githubRemoteChanged &&
+        !topicDrafts.length && !recoveryNeedsRepair ?
+        'Changes upload in 45-second batches. Browser → GitHub uploads now.' : '',
       !connected && !githubBusy ? 'Connect to compare with GitHub.' : ''
     ].filter(Boolean).join(' ');
     detail.classList.toggle('hidden', !detail.textContent);
@@ -2071,12 +2111,24 @@
   }
 
   function scheduleGithubSync() {
-    clearTimeout(githubSyncTimer);
-    githubSyncTimer = null;
+    if (!topicDrafts.length && syncContent() === syncedTickets) {
+      clearTimeout(githubSyncTimer);
+      githubSyncTimer = null;
+      githubBatchDueAt = null;
+      return;
+    }
+    if (githubBatchDueAt === null) githubBatchDueAt = Date.now() + GITHUB_BATCH_MS;
     if (!githubToken || !githubSha || !navigator.onLine || githubRemoteContent === null || recoveryNeedsRepair ||
-        githubAutoPaused || githubCheckError || githubRemoteChanged || githubBusy || topicDrafts.length ||
-        syncContent() === syncedTickets) return;
-    githubSyncTimer = setTimeout(syncGithub, 3000);
+        githubAutoPaused || githubCheckError || githubRemoteChanged || githubBusy || topicDrafts.length) {
+      clearTimeout(githubSyncTimer);
+      githubSyncTimer = null;
+      return;
+    }
+    if (githubSyncTimer !== null) return;
+    githubSyncTimer = setTimeout(() => {
+      githubSyncTimer = null;
+      syncGithub();
+    }, Math.max(0, githubBatchDueAt - Date.now()));
   }
 
   async function githubRequest(method, body, url = GITHUB_URL) {
@@ -2251,6 +2303,8 @@
       return;
     }
     clearTimeout(githubSyncTimer);
+    githubSyncTimer = null;
+    githubBatchDueAt = null;
     githubToken = token;
     if (!download) githubSha = '';
     githubBusy = true;
@@ -2332,6 +2386,7 @@
   async function syncGithub() {
     clearTimeout(githubSyncTimer);
     githubSyncTimer = null;
+    githubBatchDueAt = null;
     if (!githubToken || !githubSha || !navigator.onLine || githubBusy || githubRemoteChanged || topicDrafts.length || recoveryNeedsRepair) return;
     githubBusy = true;
     githubOperation = 'sync';
@@ -2380,6 +2435,7 @@
   document.getElementById('disconnectGithub').addEventListener('click', () => {
     clearTimeout(githubSyncTimer);
     githubSyncTimer = null;
+    githubBatchDueAt = null;
     githubToken = '';
     githubSha = '';
     githubRemoteChanged = false;
@@ -2408,6 +2464,7 @@
     }
     clearTimeout(githubSyncTimer);
     githubSyncTimer = null;
+    githubBatchDueAt = null;
     githubToken = token;
     githubBusy = true;
     githubOperation = 'reset';
@@ -2683,6 +2740,8 @@
   }
 
   function openTopicColor(topic, trigger, event) {
+    cancelCanvasMove();
+    cancelCanvasConnection(false);
     closeTopicColor(false);
     topicColorReturn = trigger;
     trigger.setAttribute('aria-expanded', 'true');
@@ -2695,6 +2754,25 @@
     popup.style.left = Math.max(8, Math.min(x, window.innerWidth - popup.offsetWidth - 8)) + 'px';
     popup.style.top = Math.max(8, Math.min(y, window.innerHeight - popup.offsetHeight - 8)) + 'px';
     popup.querySelector('input:checked').focus({ preventScroll: true });
+  }
+
+  function createUiIcon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.classList.add('ui-icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', name === 'palette' ?
+      'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.6 1.6 0 0 1 1-2.8h2A4 4 0 0 0 21 10c-.6-4-4.6-7-9-7Z M7 10h.01 M10 7h.01 M14 7h.01 M17 10h.01' :
+      'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3');
+    svg.append(path);
+    return svg;
   }
 
   function createColorTrigger(topic) {
@@ -2710,7 +2788,8 @@
     swatch.className = 'topic-color-swatch';
     swatch.setAttribute('aria-hidden', 'true');
     if (topic.color) swatch.dataset.topicColor = topic.color;
-    button.append(swatch, document.createTextNode('Color'));
+    swatch.append(createUiIcon('palette'));
+    button.append(swatch);
     button.addEventListener('click', () => openTopicColor(topic, button));
     button.addEventListener('contextmenu', event => {
       if (window.getSelection().toString()) return;
@@ -2737,6 +2816,7 @@
   function renderTopics(refresh = false) {
     closeTopicColor(false);
     cancelCanvasMove();
+    cancelCanvasConnection(false);
     clearOrderDrag();
     const restored = savedTopicFilters;
     savedTopicFilters = null;
@@ -2860,7 +2940,9 @@
       const colorMenu = document.createElement('details');
       colorMenu.className = 'topic-color-menu';
       const colorSummary = document.createElement('summary');
-      colorSummary.textContent = 'Color';
+      colorSummary.append(createUiIcon('palette'));
+      colorSummary.setAttribute('aria-label', 'Color');
+      colorSummary.title = 'Select color';
       colorMenu.appendChild(colorSummary);
       const palette = createTopicPalette(topic, 'topic-color-' + topic.id);
       colorMenu.appendChild(palette);
@@ -2958,6 +3040,14 @@
     const bounds = canvasBounds(canvas);
     board.style.width = bounds.width + 'px';
     board.style.height = bounds.height + 'px';
+    board.style.transform = 'scale(' + canvasZoom + ')';
+    board.style.setProperty('--canvas-inverse-zoom', 1 / canvasZoom);
+    const sizer = document.getElementById('canvasSizer');
+    sizer.style.width = bounds.width * canvasZoom + 'px';
+    sizer.style.height = bounds.height * canvasZoom + 'px';
+    document.getElementById('canvasZoomReset').textContent = Math.round(canvasZoom * 100) + '%';
+    document.getElementById('canvasZoomOut').disabled = canvasZoom <= 0.25;
+    document.getElementById('canvasZoomIn').disabled = canvasZoom >= 2;
     board.querySelectorAll('.canvas-card').forEach(card => {
       const position = canvas.positions.find(position => position.topicId === card.dataset.topic);
       if (position) { card.style.left = position.x + 'px'; card.style.top = position.y + 'px'; }
@@ -2991,19 +3081,59 @@
   }
 
   let canvasMove = null;
+  let selectedCanvasTopic = null;
+  const canvasInteractive = 'button, input, textarea, select, summary, a, [contenteditable="true"], .topic-actions';
+  function selectCanvasTopic(id) {
+    selectedCanvasTopic = id;
+    document.querySelectorAll('.canvas-card').forEach(card => card.classList.toggle('canvas-selected', card.dataset.topic === id));
+  }
+  function canvasPoint(clientX, clientY) {
+    const viewport = document.getElementById('canvasViewport');
+    const rect = viewport.getBoundingClientRect();
+    return { x: (clientX - rect.left - viewport.clientLeft + viewport.scrollLeft) / canvasZoom,
+      y: (clientY - rect.top - viewport.clientTop + viewport.scrollTop) / canvasZoom };
+  }
+  function setCanvasZoom(value, clientX, clientY) {
+    const next = Math.max(0.25, Math.min(2, Math.round(value * 100) / 100));
+    if (next === canvasZoom) return;
+    const viewport = document.getElementById('canvasViewport');
+    const rect = viewport.getBoundingClientRect();
+    const anchorX = clientX === undefined ? rect.left + viewport.clientLeft + viewport.clientWidth / 2 : clientX;
+    const anchorY = clientY === undefined ? rect.top + viewport.clientTop + viewport.clientHeight / 2 : clientY;
+    const point = canvasPoint(anchorX, anchorY);
+    cancelCanvasMove();
+    cancelCanvasConnection(false);
+    closeTopicColor();
+    canvasZoom = next;
+    paintCanvas();
+    viewport.scrollLeft = point.x * canvasZoom - (anchorX - rect.left - viewport.clientLeft);
+    viewport.scrollTop = point.y * canvasZoom - (anchorY - rect.top - viewport.clientTop);
+    saveViewState();
+    announceCanvas('Zoom ' + Math.round(canvasZoom * 100) + ' percent.');
+  }
+  document.getElementById('canvasZoomIn').addEventListener('click', () => setCanvasZoom(canvasZoom + 0.25));
+  document.getElementById('canvasZoomOut').addEventListener('click', () => setCanvasZoom(canvasZoom - 0.25));
+  document.getElementById('canvasZoomReset').addEventListener('click', () => setCanvasZoom(1));
+  document.getElementById('canvasViewport').addEventListener('wheel', event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setCanvasZoom(canvasZoom * Math.exp(-event.deltaY * 0.002), event.clientX, event.clientY);
+  }, { passive: false });
+
   function announceCanvas(text) { document.getElementById('canvasAnnouncement').textContent = text; }
   function cancelCanvasMove() {
     if (!canvasMove) return;
     const { handle } = canvasMove;
     canvasMove = null;
     handle.classList.remove('canvas-moving');
-    handle.setAttribute('aria-pressed', 'false');
+    if (handle instanceof HTMLButtonElement) handle.setAttribute('aria-pressed', 'false');
     paintCanvas();
     announceCanvas('Move cancelled.');
   }
 
   function startCanvasMove(kind, id, handle, event = null) {
     cancelCanvasMove();
+    cancelCanvasConnection(false);
     closeTopicColor(false);
     document.querySelectorAll('.canvas-card .topic-actions[open]').forEach(menu => { menu.open = false; });
     const original = structuredClone(discussionCanvas);
@@ -3019,14 +3149,15 @@
       maxY: CANVAS_LIMIT - extents.y - extents.height, dx: 0, dy: 0,
       pointerId: event ? event.pointerId : null, startX: event ? event.clientX : 0,
       startY: event ? event.clientY : 0, scrollX: viewport.scrollLeft, scrollY: viewport.scrollTop };
-    handle.classList.add('canvas-moving');
-    handle.setAttribute('aria-pressed', 'true');
+    if (!event) handle.classList.add('canvas-moving');
+    if (handle instanceof HTMLButtonElement) handle.setAttribute('aria-pressed', 'true');
     announceCanvas('Picked up. Arrow keys move; Enter saves; Escape cancels.');
   }
 
   function previewCanvasMove(dx, dy) {
     if (!canvasMove) return;
     const move = canvasMove;
+    move.handle.classList.add('canvas-moving');
     move.dx = Math.round(Math.max(move.minX, Math.min(dx, move.maxX)));
     move.dy = Math.round(Math.max(move.minY, Math.min(dy, move.maxY)));
     move.next = structuredClone(move.original);
@@ -3045,7 +3176,7 @@
     const move = canvasMove;
     canvasMove = null;
     move.handle.classList.remove('canvas-moving');
-    move.handle.setAttribute('aria-pressed', 'false');
+    if (move.handle instanceof HTMLButtonElement) move.handle.setAttribute('aria-pressed', 'false');
     if (!move.dx && !move.dy) { paintCanvas(); return; }
     if (move.kind === 'topic') {
       const position = move.next.positions.find(position => position.topicId === move.id);
@@ -3068,25 +3199,38 @@
   }
 
   function createCanvasHandle(kind, id, label) {
-    const handle = canvasButton('Move', () => {}, 'btn canvas-move');
+    const handle = canvasButton('', () => {}, 'btn canvas-move');
+    handle.append(createUiIcon('move'));
+    handle.title = 'Move ' + label;
+    return makeCanvasMovable(handle, kind, id, label);
+  }
+
+  function makeCanvasMovable(handle, kind, id, label) {
     handle.dataset.canvasMove = kind;
     handle.dataset.moveId = id;
-    handle.setAttribute('aria-label', 'Move ' + label);
-    handle.setAttribute('aria-pressed', 'false');
+    handle.setAttribute('aria-label', handle instanceof HTMLButtonElement ? 'Move ' + label : label);
+    if (handle instanceof HTMLButtonElement) handle.setAttribute('aria-pressed', 'false');
     handle.setAttribute('aria-describedby', 'canvasHelp');
     handle.addEventListener('pointerdown', event => {
       if (event.button !== 0 || !event.isPrimary) return;
-      event.preventDefault();
+      if (canvasConnection || (event.target !== handle && event.target.closest(canvasInteractive)) ||
+          event.shiftKey || window.getSelection().toString()) return;
+      if (handle instanceof HTMLButtonElement) event.preventDefault();
+      if (kind === 'topic') selectCanvasTopic(id);
       handle.focus({ preventScroll: true });
       startCanvasMove(kind, id, handle, event);
-      handle.setPointerCapture(event.pointerId);
     });
     handle.addEventListener('pointermove', event => {
       if (!canvasMove || canvasMove.pointerId !== event.pointerId || canvasMove.handle !== handle) return;
       const viewport = document.getElementById('canvasViewport');
       const dx = event.clientX - canvasMove.startX + viewport.scrollLeft - canvasMove.scrollX;
       const dy = event.clientY - canvasMove.startY + viewport.scrollTop - canvasMove.scrollY;
-      if (Math.abs(dx) + Math.abs(dy) >= 4) previewCanvasMove(dx, dy);
+      if (canvasMove.dx || canvasMove.dy || Math.abs(dx) + Math.abs(dy) >= 4) {
+        event.preventDefault();
+        handle.setPointerCapture(event.pointerId);
+        window.getSelection().removeAllRanges();
+        previewCanvasMove(dx / canvasZoom, dy / canvasZoom);
+      }
     });
     handle.addEventListener('pointerup', event => {
       if (canvasMove && canvasMove.pointerId === event.pointerId && canvasMove.handle === handle) finishCanvasMove();
@@ -3096,10 +3240,15 @@
       if (canvasMove && canvasMove.pointerId !== null) cancelCanvasMove();
     });
     handle.addEventListener('keydown', event => {
+      if (event.target !== handle) return;
       if ([' ', 'Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
         event.preventDefault(); event.stopPropagation();
       } else return;
-      if (event.key === 'Escape') { cancelCanvasMove(); return; }
+      if (event.key === 'Escape') { cancelCanvasMove(); cancelCanvasConnection(); return; }
+      if (canvasConnection) {
+        if (kind === 'topic' && (event.key === ' ' || event.key === 'Enter')) completeCanvasConnection(id);
+        return;
+      }
       if (event.key === ' ' || event.key === 'Enter') {
         if (canvasMove && canvasMove.handle === handle) finishCanvasMove();
         else startCanvasMove(kind, id, handle);
@@ -3119,8 +3268,13 @@
   }
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && canvasMove) { event.preventDefault(); cancelCanvasMove(); }
+    if (event.key === 'Escape' && canvasConnection) { event.preventDefault(); cancelCanvasConnection(); }
+  });
+  document.addEventListener('pointerup', event => {
+    if (canvasMove && canvasMove.pointerId === event.pointerId) finishCanvasMove();
   });
   window.addEventListener('blur', cancelCanvasMove);
+  window.addEventListener('blur', () => cancelCanvasConnection(false));
 
   function assignCanvasGroup(topicId, groupId) {
     const next = structuredClone(discussionCanvas);
@@ -3152,6 +3306,140 @@
     if (card) card.querySelector('.topic-actions > summary').focus({ preventScroll: true });
   }
 
+  let canvasConnection = null;
+  function cancelCanvasConnection(restore = true) {
+    if (!canvasConnection) return;
+    const source = canvasConnection.source;
+    canvasConnection = null;
+    document.getElementById('canvasArrowPreview')?.remove();
+    document.querySelectorAll('.canvas-connection-target').forEach(card => card.classList.remove('canvas-connection-target'));
+    source.setAttribute('aria-pressed', 'false');
+    if (restore && source.isConnected) source.focus({ preventScroll: true });
+    announceCanvas('Connection cancelled.');
+  }
+
+  function startCanvasConnection(topicId, side, source) {
+    cancelCanvasMove();
+    cancelCanvasConnection(false);
+    closeTopicColor(false);
+    document.querySelectorAll('.canvas-card .topic-actions[open]').forEach(menu => { menu.open = false; });
+    selectCanvasTopic(topicId);
+    canvasConnection = { from: topicId, side, source, pointerId: null, target: null, dragged: false };
+    source.setAttribute('aria-pressed', 'true');
+    source.focus({ preventScroll: true });
+    announceCanvas('Choose another card to connect. With a keyboard, Tab to a card and press Enter. Escape cancels.');
+  }
+
+  function validCanvasDestination(id) {
+    return canvasConnection && id && id !== canvasConnection.from &&
+      discussionTopics.some(topic => topic.id === id) &&
+      !discussionCanvas.arrows.some(arrow => arrow.from === canvasConnection.from && arrow.to === id);
+  }
+
+  function updateCanvasConnection(clientX, clientY) {
+    if (!canvasConnection) return;
+    const card = document.elementFromPoint(clientX, clientY)?.closest('.canvas-card');
+    const target = card && validCanvasDestination(card.dataset.topic) ? card.dataset.topic : null;
+    canvasConnection.target = target;
+    document.querySelectorAll('.canvas-card').forEach(card =>
+      card.classList.toggle('canvas-connection-target', card.dataset.topic === target));
+    const position = discussionCanvas.positions.find(position => position.topicId === canvasConnection.from);
+    if (!position) { cancelCanvasConnection(); return; }
+    const points = {
+      left: { x: position.x, y: position.y + CARD_HEIGHT / 2 },
+      right: { x: position.x + CARD_WIDTH, y: position.y + CARD_HEIGHT / 2 },
+      top: { x: position.x + CARD_WIDTH / 2, y: position.y },
+      bottom: { x: position.x + CARD_WIDTH / 2, y: position.y + CARD_HEIGHT }
+    };
+    const start = points[canvasConnection.side];
+    const end = canvasPoint(clientX, clientY);
+    let path = document.getElementById('canvasArrowPreview');
+    if (!path) {
+      path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.id = 'canvasArrowPreview';
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '2');
+      path.setAttribute('stroke-dasharray', '5 4');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('marker-end', 'url(#canvasArrowHead)');
+      document.getElementById('canvasArrows').append(path);
+    }
+    path.setAttribute('d', `M ${start.x} ${start.y} L ${Math.max(0, Math.min(CANVAS_LIMIT, end.x))} ${Math.max(0, Math.min(CANVAS_LIMIT, end.y))}`);
+  }
+
+  function completeCanvasConnection(topicId) {
+    if (!validCanvasDestination(topicId)) {
+      showToast('Choose a different topic without an existing arrow from this card.');
+      return false;
+    }
+    const { from, side } = canvasConnection;
+    const next = structuredClone(discussionCanvas);
+    next.arrows.push({ from, to: topicId });
+    cancelCanvasConnection(false);
+    if (!commitCanvas(next)) return false;
+    renderTopics();
+    const sourceCard = [...document.querySelectorAll('.canvas-card')].find(card => card.dataset.topic === from);
+    sourceCard.querySelector('[data-side="' + side + '"]').focus({ preventScroll: true });
+    announceCanvas('Arrow added to ' + discussionTopics.find(topic => topic.id === topicId).title + '.');
+    return true;
+  }
+
+  function createCanvasPort(topic, side) {
+    const port = document.createElement('button');
+    port.type = 'button';
+    port.className = 'canvas-port';
+    port.dataset.side = side;
+    port.setAttribute('aria-label', 'Connect ' + topic.title + ' from ' + side + ' edge');
+    port.setAttribute('aria-describedby', 'canvasHelp');
+    port.setAttribute('aria-pressed', 'false');
+    port.title = 'Drag to connect; or select, then choose another card';
+    let pointerClick = false;
+    port.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault(); event.stopPropagation();
+      pointerClick = true;
+      if (canvasConnection && canvasConnection.source === port) { cancelCanvasConnection(); return; }
+      startCanvasConnection(topic.id, side, port);
+      Object.assign(canvasConnection, { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY });
+      port.setPointerCapture(event.pointerId);
+    });
+    port.addEventListener('pointermove', event => {
+      if (!canvasConnection || canvasConnection.source !== port || canvasConnection.pointerId !== event.pointerId) return;
+      if (Math.abs(event.clientX - canvasConnection.startX) + Math.abs(event.clientY - canvasConnection.startY) < 4) return;
+      canvasConnection.dragged = true;
+      updateCanvasConnection(event.clientX, event.clientY);
+    });
+    port.addEventListener('pointerup', event => {
+      if (!canvasConnection || canvasConnection.source !== port || canvasConnection.pointerId !== event.pointerId) return;
+      canvasConnection.pointerId = null;
+      if (!canvasConnection.dragged) return;
+      updateCanvasConnection(event.clientX, event.clientY);
+      if (canvasConnection.target) completeCanvasConnection(canvasConnection.target);
+      else { cancelCanvasConnection(); announceCanvas('Connection cancelled. Drop on a different card without an existing arrow.'); }
+    });
+    port.addEventListener('pointercancel', () => cancelCanvasConnection());
+    port.addEventListener('lostpointercapture', () => {
+      if (canvasConnection && canvasConnection.source === port && canvasConnection.pointerId !== null) cancelCanvasConnection();
+    });
+    port.addEventListener('click', event => {
+      event.stopPropagation();
+      if (pointerClick && event.detail !== 0) { pointerClick = false; return; }
+      pointerClick = false;
+      if (canvasConnection && canvasConnection.source === port) cancelCanvasConnection();
+      else startCanvasConnection(topic.id, side, port);
+    });
+    return port;
+  }
+  document.addEventListener('pointerdown', event => {
+    if (canvasConnection && !event.target.closest('.canvas-port') &&
+        (!event.target.closest('.canvas-card') || event.target.closest(canvasInteractive))) cancelCanvasConnection(false);
+  });
+  document.addEventListener('pointermove', event => {
+    if (canvasConnection && canvasConnection.pointerId === null && event.pointerType === 'mouse') {
+      updateCanvasConnection(event.clientX, event.clientY);
+    }
+  });
+
   function appendCanvasActions(menu, topic) {
     const position = discussionCanvas.positions.find(p => p.topicId === topic.id);
     const groupLabel = document.createElement('label');
@@ -3164,23 +3452,6 @@
     groupSelect.addEventListener('change', () => assignCanvasGroup(topic.id, groupSelect.value));
     groupLabel.append(groupSelect);
     menu.append(groupLabel);
-    const arrowLabel = document.createElement('label');
-    arrowLabel.textContent = 'Arrow to';
-    const target = document.createElement('select');
-    target.className = 'select';
-    target.setAttribute('aria-label', 'Arrow destination for ' + topic.title);
-    target.append(new Option('Choose a topic', ''), ...discussionTopics.filter(other => other.id !== topic.id &&
-      !discussionCanvas.arrows.some(arrow => arrow.from === topic.id && arrow.to === other.id))
-      .map(other => new Option(other.title.slice(0, 80), other.id)));
-    arrowLabel.append(target);
-    const connect = canvasButton('Add arrow', () => {
-      const next = structuredClone(discussionCanvas);
-      next.arrows.push({ from: topic.id, to: target.value });
-      if (commitCanvas(next)) { renderTopics(); focusCanvasActions(topic.id); }
-    });
-    connect.disabled = true;
-    target.addEventListener('change', () => { connect.disabled = !target.value; });
-    menu.append(arrowLabel, connect);
     discussionCanvas.arrows.filter(arrow => arrow.from === topic.id).forEach(arrow => {
       const other = discussionTopics.find(t => t.id === arrow.to);
       const remove = canvasButton('Remove arrow to ' + other.title.slice(0, 30), () => {
@@ -3260,12 +3531,22 @@
     for (const topic of visible) {
       const card = document.createElement('article');
       card.className = 'canvas-card'; card.dataset.topic = topic.id;
+      card.tabIndex = 0;
+      card.classList.toggle('canvas-selected', selectedCanvasTopic === topic.id);
+      makeCanvasMovable(card, 'topic', topic.id, topic.title);
       card.setAttribute('aria-label', topic.title);
+      card.addEventListener('focus', () => selectCanvasTopic(topic.id));
+      card.addEventListener('dblclick', () => cancelCanvasMove());
+      card.addEventListener('click', event => {
+        if (event.target.closest(canvasInteractive)) return;
+        if (canvasConnection) completeCanvasConnection(topic.id);
+        else selectCanvasTopic(topic.id);
+      });
       if (topic.color) card.dataset.topicColor = topic.color;
       const chrome = document.createElement('div');
       chrome.className = 'canvas-card-chrome';
       const color = createColorTrigger(topic);
-      chrome.append(createCanvasHandle('topic', topic.id, 'topic ' + topic.title), color);
+      chrome.append(color);
       const title = document.createElement('h3');
       title.textContent = topic.title;
       title.title = topic.title;
@@ -3294,7 +3575,8 @@
       const footer = document.createElement('div');
       footer.className = 'canvas-card-footer';
       footer.append(edit, menu);
-      card.append(chrome, title, meta, remarks, footer);
+      card.append(chrome, title, meta, remarks, footer,
+        ...['left', 'right', 'top', 'bottom'].map(side => createCanvasPort(topic, side)));
       board.append(card);
     }
     if (!visible.length) {
@@ -3441,6 +3723,7 @@
   document.getElementById('configTab').addEventListener('click', () => setTrackerView('config'));
   function setTrackerView(topics) {
     cancelCanvasMove();
+    cancelCanvasConnection(false);
     closeTopicColor(false);
     clearOrderDrag();
     const settings = topics === 'config';
@@ -4901,6 +5184,7 @@
   window.addEventListener('offline', () => {
     githubRemoteContent = null;
     clearTimeout(githubSyncTimer);
+    githubSyncTimer = null;
     updateGithubStatus();
   });
   setInterval(() => {

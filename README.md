@@ -15,7 +15,9 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
    unencrypted in browser storage and can be read by scripts on this origin;
    use this option only on a trusted device. **Disconnect** removes it.
 3. While connected, edits are backed up in the browser and automatically synced
-   to GitHub after three seconds of inactivity. **Browser → GitHub** saves sooner.
+   to GitHub in 45-second batches while changes are pending. The first pending
+   edit starts the interval; continued typing does not restart it.
+   **Browser → GitHub** uploads immediately without waiting for the next batch.
    Use **Backup JSON** for a separate backup.
 
 While connected, the sync panel shows just two direction buttons:
@@ -23,7 +25,7 @@ While connected, the sync panel shows just two direction buttons:
 | Compared content | GitHub → browser | Browser → GitHub |
 | --- | --- | --- |
 | Same | Dimmed | Dimmed |
-| Only browser changed | Download, with confirmation and recovery copy | Upload now (also automatic after three seconds) |
+| Only browser changed | Download, with confirmation and recovery copy | Upload now (also automatic in 45-second batches) |
 | GitHub changed, or both changed independently | Download; unsynced browser edits require confirmation and recovery copy | Disabled to protect GitHub changes |
 | Checking, offline, unknown, or invalid discussion drafts | Disabled; see status | Disabled; see status |
 
@@ -32,6 +34,9 @@ the discussion canvas (positions, groups and arrows),
 not just timestamps or file SHA. Equivalent content with a new SHA does not
 create a false conflict or an unnecessary upload. Uploads still use the latest
 safe SHA and stop if GitHub changes between checking and writing.
+Clean data does not cause uploads. Edits made during an upload remain pending
+for the next batch. Remote checks do not restart the batch interval; offline,
+conflict, invalid-draft and failed-request protections still pause unsafe writes.
 
 The tracker shows connection/sync status and the last confirmed matching time.
 **Synced** means content matched at the latest successful comparison, not a
@@ -150,11 +155,11 @@ keyboard. Escape cancels a drag. When filters are active, only visible topics
 exchange positions and hidden topics keep their slots. New topics appear last;
 editing, deleting or converting a topic keeps the remaining order.
 
-Click or right-click the topic's **Color** button to select Blue, Purple, Teal,
+Click or right-click the topic's **palette icon** to select Blue, Purple, Teal,
 Green, Orange, Pink, or **No color** directly. In Canvas, right-clicking the
 non-editable title or top strip also opens the palette. Text editors, selected
 text, links and the rest of the page retain their native context menus.
-**Actions → Color** remains available. Named radio choices work with Tab,
+The palette icon under **Actions** remains available. Named radio choices work with Tab,
 arrow keys and Space; Escape closes the palette and returns focus. Clicking
 outside also dismisses it. The button works with touch and keyboard, without
 right-click. The list title area and canvas card are tinted in both themes;
@@ -179,8 +184,10 @@ reorder controls. Canvas shows bounded title/remarks previews; **Edit** opens
 the same full topic editor, and **Actions** retains conversion and deletion.
 Invalid list drafts remain recoverable and offer **Fix draft in List**.
 
-Drag a card's **Move** handle with mouse or touch; the rest of the surface stays
-available for scrolling and text selection. With a keyboard, focus **Move**,
+Drag a card's body with mouse or touch; buttons and other interactive controls
+retain their normal behavior. Double-click text or hold Shift while dragging
+to select text instead. Scroll using the canvas background or its scrollbars.
+With a keyboard, focus the card,
 press Space or Enter to pick up, then use arrow keys (20px steps; Shift: 100px).
 Enter or Space saves; Escape cancels. Losing pointer capture, cancelling a
 touch, switching views or losing window focus also cancels. Previews are not
@@ -190,20 +197,30 @@ saved or uploaded until the move finishes.
 name. Drag a card into a frame to join it, or outside to leave. Alternatively,
 choose a group under the card's **Actions**; **No group** places it in a free
 spot outside frames. The group grows as needed when cards are assigned through
-the menu. A group's Move handle moves all members, including filtered-out
+the menu. A group's four-direction icon moves all members, including filtered-out
 topics. **Remove group** keeps its topics and their positions. Groups are not
 nested, and do not change a topic's Jira Project or Status.
 
-Under **Actions → Arrow to**, choose a destination topic and **Add arrow**.
+Hover over or select a card to reveal circular connection points on its edges.
+Drag a point onto another card to create a directed arrow. For touch or keyboard,
+activate a connection point, then tap the destination card or Tab to it and press
+Enter. Escape cancels; self-connections, duplicates and drops outside another
+card do not add arrows. Connection points keep their hit size when zoomed out.
 Outgoing connections have named **Remove arrow** buttons in the same menu.
 Arrows follow their endpoints, including group moves. Deleting or converting a
 topic removes its position and incident arrows; converted topic history and
 color remain on the ticket. Filtering hides a connection if either endpoint is
-hidden, without deleting it. Connectors use simple right-angle routes, not
-obstacle avoidance; overlapping cards or other frames may obscure a route.
+hidden, without deleting it. Connectors choose endpoint sides automatically
+using simple right-angle routes; the dragged edge is not pinned. There is no
+obstacle avoidance, so overlapping cards or other frames may obscure a route.
+
+Use **− / +** to zoom from 25% to 200%; the percentage button resets to 100%.
+Ctrl/Cmd+wheel zooms around the pointer. Zoom is browser-only and never changes
+shared coordinates or triggers an upload. Dragging and arrows use the same
+world coordinates at every zoom level.
 
 The canvas scrolls inside the page, including on narrow screens. It is not an
-infinite whiteboard: no zoom, nested groups or freehand drawing. Coordinates
+infinite whiteboard: no nested groups or freehand drawing. Coordinates
 are integer CSS pixels within an 8000 × 8000 surface. A 300 × 256 card's origin
 is bounded to x=0–7700 and y=0–7744; frames and their members must fit within
 the surface. The viewport expands with the layout, up to these bounds.
@@ -214,7 +231,7 @@ List/Canvas preference is browser-only.
 
 Positions, named frames, membership and directed arrows are in the shared
 `discussionCanvas` object (`positions`, `groups`, `arrows`). They use the same
-three-second automatic upload, two-direction GitHub comparison, SHA conflict
+45-second batch upload, two-direction GitHub comparison, SHA conflict
 protection, browser recovery and JSON backup/import flow as topics. This is
 shared snapshot sync, not real-time collaborative editing.
 
@@ -320,11 +337,16 @@ Canvas checks use synthetic fixtures for direct context menus and native
 editing, view switching, bounded long content, mouse/touch/keyboard movement
 and cancellation, group membership/movement/removal, arrow CRUD and cleanup,
 independent filtering/list order, reload, shared sync, backups/import/conflict
-recovery and atomic malformed-data rejection. Screenshots cover desktop/mobile
+recovery and atomic malformed-data rejection. Direct-interaction checks include
+body dragging versus text selection and child controls, zoomed dragging and
+connections, touch/keyboard connection alternatives, and browser-only zoom.
+Screenshots cover desktop/mobile
 light and dark themes. Touch input is Chromium-emulated, not physical-device
 or Safari verification.
 Sync checks cover both direction buttons, equivalent content, local/remote edits,
-three-second automatic uploads, conflicts and stale-SHA races, in-flight edits,
+fixed 45-second uploads during continuous editing, immediate manual uploads
+without duplicate writes, remote checks preserving deadlines, clean-data
+suppression, conflicts and stale-SHA races, in-flight edits,
 offline/check failures, connection/disconnection, confirmation cancellation,
 invalid drafts, recovery downloads, storage rollback, and desktop/mobile layouts
 in light and dark modes.

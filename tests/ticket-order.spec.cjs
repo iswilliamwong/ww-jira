@@ -154,18 +154,18 @@ test.describe('two-direction GitHub sync', () => {
     expect(errors).toEqual([]);
   });
 
-  test('local edits enable both directions; auto-upload waits three seconds after the last edit', async ({ page }) => {
+  test('local edits batch 45 seconds from the first edit without resetting for later edits', async ({ page }) => {
     const { remote } = await boot(page, [ticket(1)], { github: true });
     await connect(page);
     await edit(page, 'First edit');
     await expect(upload(page)).toBeEnabled();
     await expect(download(page)).toBeEnabled();
-    await page.clock.runFor(2000);
+    await page.clock.runFor(30000);
     expect(remote.writes).toHaveLength(0);
     await edit(page, 'Latest edit');
     remote.sha = 'same-content-new-sha';
-    remote.state.savedAt = '2026-06-01T12:00:02Z';
-    await page.clock.runFor(2999);
+    remote.state.savedAt = '2026-06-01T12:00:30Z';
+    await page.clock.runFor(14999);
     expect(remote.writes).toHaveLength(0);
     await page.clock.runFor(1);
     await expect(status(page)).toHaveText('Synced');
@@ -174,6 +174,61 @@ test.describe('two-direction GitHub sync', () => {
     expect(remote.state.tickets[0].remarks).toBe('Latest edit');
     await expect(upload(page)).toBeDisabled();
     await expect(download(page)).toBeDisabled();
+  });
+
+  test('continuous editing batches, manual upload is immediate, and clean or reverted data never repeats a write', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'First');
+    await page.clock.runFor(20000);
+    await edit(page, 'Second');
+    await page.clock.runFor(20000);
+    await edit(page, 'Third');
+    await page.clock.runFor(5000);
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    expect(remote.state.tickets[0].remarks).toBe('Third');
+    await edit(page, 'Manual');
+    await page.clock.runFor(10000);
+    await upload(page).click();
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(2);
+    expect(remote.state.tickets[0].remarks).toBe('Manual');
+    await page.clock.runFor(90000);
+    expect(remote.writes).toHaveLength(2);
+    await edit(page, 'Temporary');
+    await page.clock.runFor(20000);
+    await edit(page, 'Manual');
+    await page.clock.runFor(50000);
+    expect(remote.writes).toHaveLength(2);
+  });
+
+  test('remote checks preserve the original batch deadline and cannot race an upload', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await edit(page, 'Pending batch');
+    await page.clock.runFor(30000);
+    await checkGithub(page);
+    await page.clock.runFor(14999);
+    expect(remote.writes).toHaveLength(0);
+    await page.clock.runFor(1);
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    await edit(page, 'Second batch');
+    await page.clock.runFor(40000);
+    await githubOptions(page);
+    let release;
+    remote.beforeRead = () => new Promise(resolve => { release = resolve; });
+    await page.locator('#checkGithubUpdates').click();
+    await expect.poll(() => !!release).toBe(true);
+    await page.clock.runFor(10000);
+    expect(remote.writes).toHaveLength(1);
+    remote.beforeRead = null;
+    release();
+    await expect(page.locator('#checkGithubUpdates')).toBeEnabled();
+    await page.clock.runFor(1);
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(2);
   });
 
   test('download warns for local-only edits, cancellation keeps connection, acceptance preserves recovery', async ({ page }) => {
@@ -241,7 +296,7 @@ test.describe('two-direction GitHub sync', () => {
     await edit(page, 'Browser edit');
     remote.state.tickets[0].remarks = 'Independent remote edit';
     remote.sha = 'both-changed';
-    await page.clock.runFor(3000);
+    await page.clock.runFor(45000);
     await expect(status(page)).toHaveText('Conflict');
     await expect(upload(page)).toBeDisabled();
     await expect(download(page)).toBeEnabled();
@@ -309,13 +364,13 @@ test.describe('two-direction GitHub sync', () => {
     expect(remote.writes).toHaveLength(1);
   });
 
-  test('edits during an upload are kept locally and uploaded in the next idle cycle', async ({ page }) => {
+  test('edits during an automatic upload remain local until their next fixed batch', async ({ page }) => {
     const { remote } = await boot(page, [ticket(1)], { github: true });
     await connect(page);
     await edit(page, 'Sent edit');
     let release;
     remote.beforeWrite = () => new Promise(resolve => { release = resolve; });
-    await upload(page).click();
+    await page.clock.runFor(45000);
     await expect.poll(() => !!release).toBe(true);
     await expect(status(page)).toHaveText('Syncing');
     await expect(download(page)).toBeDisabled();
@@ -325,7 +380,10 @@ test.describe('two-direction GitHub sync', () => {
     await expect(status(page)).toHaveText('Unsynced');
     expect((await saved(page)).tickets[0].remarks).toBe('Edited while uploading');
     expect(remote.state.tickets[0].remarks).toBe('Sent edit');
-    await page.clock.runFor(3000);
+    await page.clock.runFor(44999);
+    await expect(page.locator('#checkGithubUpdates')).toBeEnabled();
+    expect(remote.writes).toHaveLength(1);
+    await page.clock.runFor(1);
     await expect(status(page)).toHaveText('Synced');
     expect(remote.state.tickets[0].remarks).toBe('Edited while uploading');
   });
@@ -847,11 +905,15 @@ test.describe('shared configuration', () => {
   });
 
   test('config-only edits autosync, load on another device and survive JSON round-trip', async ({ page, browser }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
     const { remote, errors } = await boot(page, [], { github: true });
     await connect(page);
     await configPage(page, 'ticketTypes');
     await addOption(page, 'Shared type');
     await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
+    await page.clock.runFor(45000);
     await expect.poll(() => remote.writes.length).toBe(1);
     expect(remote.state.config.ticketTypes).toContain('Shared type');
     const downloadPromise = page.waitForEvent('download');
@@ -1302,11 +1364,15 @@ test.describe('configuration ordering', () => {
   });
 
   test('owner-only autosync shares order; backup import restores all lists and keeps local-only owners', async ({ page, browser }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
     const state = fixtures();
     const { remote, errors } = await boot(page, state.tickets, { state, github: true, remote: { state } });
     await connect(page);
     await configPage(page, 'actionOwners');
     await control(page, 'Zed', 'down').click();
+    await page.clock.runFor(45000);
     await expect.poll(() => remote.writes.length).toBe(1);
     expect(remote.state.actionOwners).toEqual(['Ada', 'Zed', 'Moe']);
     for (const key of keys.filter(key => key !== 'actionOwners')) {
@@ -1604,11 +1670,15 @@ test('JSON order round-trips and malformed order is rejected without partial imp
 });
 
 test('GitHub sync sends shared order and another device loads it', async ({ page, browser }) => {
+  const time = new Date('2026-06-01T12:00:00Z');
+  await page.clock.install({ time });
+  await page.clock.pauseAt(time);
   const fixtures = [ticket(1), ticket(2), ticket(3)];
   const { remote, errors } = await boot(page, fixtures, { github: true });
   await connect(page);
   await move(page, 'TEST-3', 'up').click();
   await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
+  await page.clock.runFor(45000);
   await expect.poll(() => remote.writes.length).toBe(1);
   await expect(page.locator('#githubSyncState')).toHaveText('Synced');
   expect(remote.writes[0].sha).toBe('fixture-sha');
@@ -1689,7 +1759,7 @@ test('malformed remote order cannot replace valid local tickets', async ({ page 
 
 test.describe('discussion canvas', () => {
   const card = (page, id) => page.locator('.canvas-card[data-topic="' + id + '"]');
-  const handle = (page, id) => card(page, id).locator('[data-canvas-move]');
+  const handle = (page, id) => card(page, id);
   const position = async (page, id) => (await saved(page)).discussionCanvas.positions.find(p => p.topicId === id);
   const emptyCanvas = () => ({ positions: [], groups: [], arrows: [] });
   const layout = () => ({
@@ -1711,6 +1781,12 @@ test.describe('discussion canvas', () => {
     await page.keyboard.press('Space');
     await page.keyboard.press(key);
     await page.keyboard.press(finish);
+  }
+  async function connectCards(page, from, to) {
+    await card(page, from).locator('[data-side="right"]').focus();
+    await page.keyboard.press('Enter');
+    await card(page, to).focus();
+    await page.keyboard.press('Enter');
   }
   async function exportBackup(page) {
     await page.locator('#managementTools').evaluate(element => { element.open = true; });
@@ -1885,16 +1961,12 @@ test.describe('discussion canvas', () => {
     for (let i = 0; i < Math.round(joined.y / 20); i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     expect((await position(page, 'a')).groupId).toBe(group.id);
-    menu = await actions(page, 'a');
-    await menu.getByLabel('Arrow destination for Topic a').selectOption('b');
-    await menu.getByRole('button', { name: 'Add arrow', exact: true }).click();
+    await connectCards(page, 'a', 'b');
     expect((await saved(page)).discussionCanvas.arrows).toEqual([{ from: 'a', to: 'b' }]);
     menu = await actions(page, 'a');
     await menu.getByRole('button', { name: 'Remove arrow to Topic b' }).click();
     expect((await saved(page)).discussionCanvas.arrows).toEqual([]);
-    menu = await actions(page, 'a');
-    await menu.getByLabel('Arrow destination for Topic a').selectOption('b');
-    await menu.getByRole('button', { name: 'Add arrow', exact: true }).click();
+    await connectCards(page, 'a', 'b');
     menu = await actions(page, 'b');
     await menu.getByRole('button', { name: 'Delete', exact: true }).click();
     expect((await saved(page)).discussionCanvas.arrows).toEqual([]);
@@ -1912,11 +1984,14 @@ test.describe('discussion canvas', () => {
     await boot(page, [], { state: { discussionTopics: [topic('a', { title: 'Long '.repeat(300), remarks: 'Remark\n'.repeat(200) }), topic('b')] } });
     await canvas(page);
     const before = (await saved(page)).discussionCanvas.positions;
-    expect(await card(page, 'a').evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true);
+    expect(await card(page, 'a').evaluate(element => [...element.children].filter(child => !child.classList.contains('canvas-port'))
+      .every(child => child.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom))).toBe(true);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await card(page, 'a').evaluate(element => {
       const meta = element.querySelector('.canvas-meta');
-      return element.scrollHeight <= element.clientHeight && meta.getBoundingClientRect().height >= 16;
+      return [...element.children].filter(child => !child.classList.contains('canvas-port'))
+        .every(child => child.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom) &&
+        meta.getBoundingClientRect().height >= 16;
     })).toBe(true);
     await page.locator('#addTopic').click();
     await page.locator('#topicTitle').fill('New topic');
@@ -1941,7 +2016,7 @@ test.describe('discussion canvas', () => {
     await connect(page);
     await canvas(page);
     await keyMove(page, handle(page, 'c'), 'ArrowDown');
-    await page.clock.runFor(3000);
+    await page.clock.runFor(45000);
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
     expect(remote.writes).toHaveLength(1);
     const shared = structuredClone(remote.state);
@@ -1969,7 +2044,7 @@ test.describe('discussion canvas', () => {
     const local = (await saved(page)).discussionCanvas;
     remote.state.discussionCanvas.groups[0].title = 'Other device';
     remote.sha = 'other-device-canvas';
-    await page.clock.runFor(3000);
+    await page.clock.runFor(45000);
     await expect(page.locator('#githubSyncState')).toHaveText('Conflict');
     expect(remote.writes).toHaveLength(1);
     await page.locator('#loadGithubUpdates').click();
@@ -2028,6 +2103,148 @@ test.describe('discussion canvas', () => {
     } finally { await context.close(); }
   });
 
+  test('icons and whole-card dragging preserve text selection and child controls', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a', { title: 'Select this readable title' }), topic('b')] } });
+    await canvas(page);
+    const trigger = card(page, 'a').locator('.topic-color-trigger');
+    await expect(trigger).toHaveText('');
+    await expect(trigger.locator('svg')).toHaveCount(1);
+    await expect(card(page, 'a').getByRole('button', { name: /^Move/ })).toHaveCount(0);
+    const start = await position(page, 'a'), title = card(page, 'a').locator('h3'), box = await title.boundingBox();
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 80, box.y + 60, { steps: 5 });
+    await page.mouse.up();
+    expect(await position(page, 'a')).toEqual({ ...start, x: start.x + 70, y: start.y + 50 });
+    const moved = await position(page, 'a');
+    await title.dblclick();
+    expect(await page.evaluate(() => window.getSelection().toString().length)).toBeGreaterThan(0);
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    const nextBox = await title.boundingBox();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(nextBox.x + 3, nextBox.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(nextBox.x + 120, nextBox.y + 10, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    expect(await page.evaluate(() => window.getSelection().toString().length)).toBeGreaterThan(0);
+    expect(await position(page, 'a')).toEqual(moved);
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    await trigger.click();
+    await expect(page.locator('#topicColorPopup')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await card(page, 'a').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('#topicTitle').fill('Edited without moving');
+    await page.locator('#saveTopic').click();
+    expect(await position(page, 'a')).toEqual(moved);
+    await page.locator('#topicListView').click();
+    await expect(topicRow(page, 'a').locator('.topic-color-trigger')).toHaveText('');
+  });
+
+  test('zoom is browser-only and scaled card/group dragging uses shared coordinates', async ({ page }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
+    const state = snapshot([], { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() });
+    const { remote } = await boot(page, [], { github: true, state, remote: { state } });
+    await connect(page);
+    await canvas(page);
+    const before = await saved(page);
+    await page.locator('#canvasZoomOut').click();
+    await page.locator('#canvasZoomOut').click();
+    await expect(page.locator('#canvasZoomReset')).toHaveText('50%');
+    expect(await saved(page)).toEqual(before);
+    await page.clock.runFor(45000);
+    expect(remote.writes).toHaveLength(0);
+    await expect(page.locator('#githubSyncState')).toHaveText('Synced');
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).canvasZoom, viewKey)).toBe(0.5);
+    await page.locator('[data-canvas-move="group"]').scrollIntoViewIfNeeded();
+    const box = await page.locator('[data-canvas-move="group"]').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 30, { steps: 5 });
+    await page.mouse.up();
+    expect(await position(page, 'a')).toMatchObject({ x: 120, y: 140 });
+    expect(await position(page, 'b')).toMatchObject({ x: 436, y: 140 });
+    const c = await card(page, 'c').boundingBox();
+    await page.mouse.move(c.x + 15, c.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(c.x + 45, c.y + 50, { steps: 4 });
+    await page.mouse.up();
+    expect(await position(page, 'c')).toMatchObject({ x: 800, y: 120 });
+    const arranged = await saved(page), rect = await page.locator('#canvasViewport').boundingBox();
+    await page.locator('#canvasViewport').dispatchEvent('wheel', {
+      ctrlKey: true, deltaY: -100, clientX: rect.x + 250, clientY: rect.y + 150,
+    });
+    await expect(page.locator('#canvasZoomReset')).toHaveText('61%');
+    expect(await saved(page)).toEqual(arranged);
+    await page.locator('#canvasZoomReset').click();
+    await expect(page.locator('#canvasZoomReset')).toHaveText('100%');
+    for (let i = 0; i < 4; i++) await page.locator('#canvasZoomIn').click();
+    await expect(page.locator('#canvasZoomIn')).toBeDisabled();
+    for (let i = 0; i < 7; i++) await page.locator('#canvasZoomOut').click();
+    await expect(page.locator('#canvasZoomOut')).toBeDisabled();
+    expect(await saved(page)).toEqual(arranged);
+    await page.clock.runFor(300);
+    await page.reload();
+    await page.locator('#topicsTab').click();
+    await expect(page.locator('#canvasZoomReset')).toHaveText('25%');
+  });
+
+  test('edge-dot dragging at zoom creates arrows; invalid drops and Escape preserve data', async ({ page }) => {
+    await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b')] } });
+    await canvas(page);
+    await page.locator('#canvasZoomOut').click();
+    await page.locator('#canvasZoomOut').click();
+    await card(page, 'a').focus();
+    const port = card(page, 'a').locator('[data-side="right"]');
+    await port.dragTo(card(page, 'b'));
+    expect((await saved(page)).discussionCanvas.arrows).toEqual([{ from: 'a', to: 'b' }]);
+    const before = await saved(page);
+    await port.dragTo(card(page, 'b'));
+    expect(await saved(page)).toEqual(before);
+    await port.dragTo(card(page, 'a'));
+    expect(await saved(page)).toEqual(before);
+    await card(page, 'b').focus();
+    const source = await card(page, 'b').locator('[data-side="bottom"]').boundingBox();
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(source.x + 70, source.y + 100, { steps: 4 });
+    await expect(page.locator('#canvasArrowPreview')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('#canvasArrowPreview')).toHaveCount(0);
+    expect(await saved(page)).toEqual(before);
+    await connectCards(page, 'b', 'a');
+    expect((await saved(page)).discussionCanvas.arrows).toEqual([{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }]);
+    await expect(page.getByRole('button', { name: 'Add arrow', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel(/Arrow destination/)).toHaveCount(0);
+  });
+
+  test('touch can drag an edge dot or tap source and destination after zooming', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b')] } });
+      await canvas(page);
+      await page.locator('#canvasZoomOut').click();
+      await page.locator('#canvasZoomOut').click();
+      await card(page, 'a').tap();
+      const from = await card(page, 'a').locator('[data-side="right"]').boundingBox(), to = await card(page, 'b').boundingBox();
+      expect(from.width).toBeGreaterThanOrEqual(44);
+      const client = await context.newCDPSession(page);
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x + from.width / 2, y: from.y + from.height / 2 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: to.x + to.width / 2, y: to.y + to.height / 2 }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect((await saved(page)).discussionCanvas.arrows).toEqual([{ from: 'a', to: 'b' }]);
+      await card(page, 'b').tap();
+      await card(page, 'b').locator('[data-side="left"]').tap();
+      await card(page, 'a').tap();
+      expect((await saved(page)).discussionCanvas.arrows).toEqual([{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    } finally { await context.close(); }
+  });
+
   test('maximum canvas coordinates clamp keyboard movement and remain importable', async ({ page, browser }) => {
     await boot(page, [], { state: { discussionTopics: [topic('a')],
       discussionCanvas: { ...emptyCanvas(), positions: [{ topicId: 'a', x: 7690, y: 7734 }] } } });
@@ -2063,9 +2280,18 @@ test.describe('discussion canvas', () => {
         const { errors } = await boot(page, [], { state: { discussionTopics: topics, discussionCanvas: layout() } });
         await canvas(page);
         await expect(page.locator('.canvas-card')).toHaveCount(3);
+        if (width < 600) {
+          await page.locator('#canvasZoomOut').click();
+          await page.locator('#canvasZoomOut').click();
+        }
+        await card(page, 'a').focus();
         const metrics = await page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth > innerWidth,
-          cards: [...document.querySelectorAll('.canvas-card')].map(el => ({ height: el.clientHeight, content: el.scrollHeight })),
+          cards: [...document.querySelectorAll('.canvas-card')].map(el => ({
+            height: el.getBoundingClientRect().height,
+            content: Math.max(...[...el.children].filter(child => !child.classList.contains('canvas-port'))
+              .map(child => child.getBoundingClientRect().bottom - el.getBoundingClientRect().top))
+          })),
           scroll: getComputedStyle(document.getElementById('canvasViewport')).overflowX,
         }));
         expect(metrics.overflow).toBe(false);
@@ -2187,7 +2413,7 @@ test.describe('discussion topic color', () => {
     const palette = await openPalette(page, 'a');
     await palette.getByRole('radio', { name: 'Blue', exact: true }).check();
     await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
-    await page.clock.runFor(3000);
+    await page.clock.runFor(45000);
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
     expect(remote.writes).toHaveLength(1);
     expect(remote.state.discussionTopics).toEqual([{ ...topics[0], color: 'blue' }, topics[1]]);
@@ -2203,7 +2429,7 @@ test.describe('discussion topic color', () => {
     await palette.getByRole('radio', { name: 'Pink', exact: true }).check();
     remote.state.discussionTopics[0].color = 'orange';
     remote.sha = 'fixture-other-device';
-    await page.clock.runFor(3000);
+    await page.clock.runFor(45000);
     await expect(page.locator('#githubSyncState')).toHaveText('Conflict');
     expect(remote.writes).toHaveLength(1);
     await page.locator('#loadGithubUpdates').click();
@@ -2216,7 +2442,9 @@ test.describe('discussion topic color', () => {
     expect(recovery.discussionTopics).toEqual([{ ...topics[0], color: 'pink' }, topics[1]]);
     const reset = await openPalette(page, 'a');
     await reset.getByRole('radio', { name: 'No color', exact: true }).check();
-    await page.clock.runFor(3000);
+    await page.clock.runFor(30000);
+    await expect(page.locator('#checkGithubUpdates')).toBeEnabled();
+    await page.clock.runFor(15000);
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
     expect(remote.state.discussionTopics).toEqual(topics);
   });
@@ -2474,6 +2702,9 @@ test.describe('discussion topic order', () => {
   });
 
   test('GitHub sync shares ordered topics with another device', async ({ page, browser }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time);
     const topics = [topic('a'), topic('b', { project: 'BETA' }), topic('c', { project: '' })];
     const remoteState = snapshot([], { version: 4, discussionTopics: topics });
     const { remote, errors } = await boot(page, [], { github: true,
@@ -2482,6 +2713,7 @@ test.describe('discussion topic order', () => {
     await page.locator('#topicsTab').click();
     await topicMove(page, 'c', 'up').click();
     await expect(page.locator('#githubSyncState')).toHaveText('Unsynced');
+    await page.clock.runFor(45000);
     await expect.poll(() => remote.writes.length).toBe(1);
     await expect(page.locator('#githubSyncState')).toHaveText('Synced');
     expect(remote.writes[0].sha).toBe('fixture-sha');
