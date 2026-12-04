@@ -30,6 +30,9 @@
     --topic-green: #18763c;
     --topic-orange: #ad4b00;
     --topic-pink: #af3068;
+    --group-cyan: #007c9c;
+    --group-lime: #607600;
+    --group-magenta: #aa009b;
     --radius: 8px;
     --radius-sm: 6px;
     --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -61,6 +64,9 @@
       --topic-green: #74d99b;
       --topic-orange: #ffab70;
       --topic-pink: #f59abc;
+      --group-cyan: #55d5f2;
+      --group-lime: #badf5b;
+      --group-magenta: #ec85e5;
     }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -668,6 +674,9 @@
   [data-topic-color="slate"] { --topic-color: var(--status-neutral); }
   [data-topic-color="yellow"] { --topic-color: var(--status-amber); }
   [data-topic-color="red"] { --topic-color: var(--danger); }
+  [data-topic-color="cyan"] { --topic-color: var(--group-cyan); }
+  [data-topic-color="lime"] { --topic-color: var(--group-lime); }
+  [data-topic-color="magenta"] { --topic-color: var(--group-magenta); }
   .topic-title .long-text[data-topic-color] {
     border-inline-start: 1px solid var(--topic-color);
     border-radius: var(--radius-sm);
@@ -1393,7 +1402,8 @@
   let DONE_STATUSES = ['Completed', 'KIV', 'Cancelled'];
   let TOPIC_STATUSES = ['Under discussion', 'Pending feedback', 'Ready for Jira', 'On hold', 'Closed'];
   const TOPIC_COLORS = { blue: 'Blue', purple: 'Purple', teal: 'Teal', green: 'Green', orange: 'Orange', pink: 'Pink' };
-  const GROUP_COLORS = { ...TOPIC_COLORS, slate: 'Slate', yellow: 'Yellow', red: 'Red' };
+  const GROUP_COLORS = { ...TOPIC_COLORS, slate: 'Slate', yellow: 'Yellow', red: 'Red',
+    cyan: 'Cyan', lime: 'Lime', magenta: 'Magenta' };
   const CONFIG_COLORS = {
     Neutral: 'var(--status-neutral)', Blue: 'var(--accent)', Amber: 'var(--status-amber)',
     Orange: 'var(--status-orange)', Purple: 'var(--status-purple)', Teal: 'var(--status-teal)',

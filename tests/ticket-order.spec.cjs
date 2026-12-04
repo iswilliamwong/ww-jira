@@ -2782,8 +2782,10 @@ test.describe('discussion canvas', () => {
       expect((await saved(page)).discussionCanvas.groups[0]).toMatchObject({ width: 1040, height: 400 });
       await page.locator('#canvasExpand').tap();
       await page.getByRole('button', { name: 'Color for group Planning: No color', exact: true }).tap();
-      await page.getByRole('dialog', { name: 'Group color', exact: true }).getByRole('radio', { name: 'Purple', exact: true }).tap();
-      expect((await saved(page)).discussionCanvas.groups[0].color).toBe('purple');
+      for (const name of ['Cyan', 'Lime', 'Magenta']) {
+        await page.getByRole('dialog', { name: 'Group color', exact: true }).getByRole('radio', { name, exact: true }).tap();
+        expect((await saved(page)).discussionCanvas.groups[0].color).toBe(name.toLowerCase());
+      }
       expect((await saved(page)).discussionTopics).toEqual(before.discussionTopics);
       await page.keyboard.press('Escape');
       const grouped = await saved(page), toggle = page.locator('.canvas-group-toggle');
@@ -3064,25 +3066,26 @@ test.describe('discussion canvas', () => {
     await page.clock.install({ time }); await page.clock.pauseAt(time);
     const fixture = layout();
     fixture.groups[0].color = 'purple';
-    fixture.groups.push({ ...fixture.groups[0], id: 'yellow', x: 1200, color: 'yellow' },
-      { ...fixture.groups[0], id: 'red', x: 2200, color: 'red' });
+    const colors = ['Blue', 'Purple', 'Teal', 'Green', 'Orange', 'Pink', 'Slate', 'Yellow', 'Red', 'Cyan', 'Lime', 'Magenta'];
+    fixture.groups.push(...colors.map((name, index) => ({ ...fixture.groups[0],
+      id: name.toLowerCase(), x: 1200 + index * 400, y: 600, color: name.toLowerCase() })));
     const topics = [topic('a', { color: 'pink' }), topic('b'), topic('c')];
     const state = snapshot([], { discussionTopics: topics, discussionCanvas: fixture });
     const { remote } = await boot(page, [], { github: true, state, remote: { state } });
     await connect(page); await canvas(page);
     await page.locator('.canvas-group[data-group="g"] .topic-color-trigger').click();
     const palette = page.getByRole('dialog', { name: 'Group color', exact: true });
-    for (const name of ['Blue', 'Purple', 'Teal', 'Green', 'Orange', 'Pink', 'Slate', 'Yellow', 'Red', 'No color', 'Slate']) {
+    for (const name of [...colors, 'No color', 'Cyan']) {
       await palette.getByRole('radio', { name, exact: true }).check();
       expect((await saved(page)).discussionCanvas.groups[0].color).toBe(name === 'No color' ? undefined : name.toLowerCase());
     }
     await page.keyboard.press('Escape');
     await page.locator('#canvasExpand').click();
-    for (const scheme of ['light', 'dark']) {
+    for (const { scheme, width } of ['light', 'dark'].flatMap(scheme => [1400, 390].map(width => ({ scheme, width })))) {
       await page.emulateMedia({ colorScheme: scheme });
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize({ width, height: 844 });
       await page.locator('.canvas-group[data-group="g"] .topic-color-trigger').click();
-      await expect(palette.getByRole('radio')).toHaveCount(10);
+      await expect(palette.getByRole('radio')).toHaveCount(13);
       const ratios = await palette.locator('.topic-color-swatch[data-topic-color]').evaluateAll(swatches => {
         const context = document.createElement('canvas').getContext('2d');
         const lum = color => {
@@ -3098,8 +3101,17 @@ test.describe('discussion canvas', () => {
         });
       });
       ratios.forEach(ratio => expect(ratio).toBeGreaterThanOrEqual(3));
+      await palette.getByRole('radio', { name: 'Cyan', exact: true }).focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(palette.getByRole('radio', { name: 'Lime', exact: true })).toBeChecked();
+      await page.keyboard.press('ArrowDown');
+      await expect(palette.getByRole('radio', { name: 'Magenta', exact: true })).toBeChecked();
+      for (const name of ['Cyan', 'Lime', 'Magenta']) {
+        expect((await palette.getByRole('radio', { name, exact: true }).locator('..').boundingBox()).height)
+          .toBeGreaterThanOrEqual(width === 390 ? 44 : 40);
+      }
       await expect(palette).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath('group-palette-390-' + scheme + '.png') });
+      await page.screenshot({ path: testInfo.outputPath('group-palette-' + width + '-' + scheme + '.png') });
       await page.keyboard.press('Escape');
     }
     await page.locator('#canvasExpand').click();
@@ -3107,6 +3119,7 @@ test.describe('discussion canvas', () => {
     const topicPalette = page.getByRole('dialog', { name: 'Topic color', exact: true });
     await expect(topicPalette.getByRole('radio')).toHaveCount(7);
     await expect(topicPalette.getByRole('radio', { name: 'Red', exact: true })).toHaveCount(0);
+    for (const name of ['Cyan', 'Lime', 'Magenta']) await expect(topicPalette.getByRole('radio', { name, exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     expect((await saved(page)).discussionTopics).toEqual(topics);
     await page.clock.runFor(45000);
@@ -3117,6 +3130,8 @@ test.describe('discussion canvas', () => {
     const backup = await exportBackup(page), context = await browser.newContext();
     try {
       const fresh = await context.newPage(); await boot(fresh, []); await importTickets(fresh, backup);
+      expect((await saved(fresh)).discussionCanvas).toEqual(expected);
+      await fresh.reload();
       expect((await saved(fresh)).discussionCanvas).toEqual(expected);
       const invalid = structuredClone(backup);
       invalid.discussionCanvas.groups[0].color = 'unknown';

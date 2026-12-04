@@ -248,8 +248,9 @@ subject to the current filters. Collapse state is saved only in this browser
 by group ID, survives reload and never uploads. Hidden members leave the
 temporary selection and cannot be included by **Group selected**.
 
-A group's palette icon selects its own tint or **No color**: the six topic
-colors plus **Slate**, **Yellow** and **Red**. Topic color choices are unchanged. Group
+A group's palette icon offers **12 colors** plus **No color**: the six topic
+colors plus **Slate**, **Yellow**, **Red**, **Cyan**, **Lime** and **Magenta**.
+Topic color choices are unchanged. Group
 color never changes the colors of its topics. It follows the existing shared
 save, sync, backup/import and conflict recovery flow as optional `group.color`,
 without a format-version change; older groups without it are neutral. Refresh
