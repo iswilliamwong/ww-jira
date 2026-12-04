@@ -141,6 +141,10 @@ and JSON backups preserve it.
 
 ## Discussion topics
 
+On screens 700px wide or narrower, Jira tickets and discussion topics start as
+compact cards. Select a card's summary to show or hide its editable fields.
+Card expansion lasts for the current page session and does not change synced data.
+
 **Discussion topics** are stored with tickets and included in GitHub sync,
 browser recovery and JSON backups. Choose the Discussion tab and **Add topic**
 to create a topic without a Jira ticket ID. A new topic stays visible until
