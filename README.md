@@ -17,7 +17,8 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
 3. While connected, edits are backed up in the browser and automatically synced
    to GitHub in 45-second batches while changes are pending. The first pending
    edit starts the interval; continued typing does not restart it.
-   **Upload to GitHub** uploads immediately without waiting for the next batch.
+   **Upload to GitHub** in the status message or sync panel uploads immediately
+   without waiting for the next batch.
    Use **Backup JSON** for a separate backup.
 
 While connected, the sync panel shows **Upload to GitHub** first as the primary

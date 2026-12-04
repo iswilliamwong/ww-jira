@@ -112,7 +112,7 @@ async function addOption(page, value) {
 const configRow = (page, value) => page.locator('.config-row[data-option="' + value + '"]');
 
 test.describe('two-direction GitHub sync', () => {
-  const upload = page => page.getByRole('button', { name: 'Upload to GitHub', exact: true });
+  const upload = page => page.locator('#syncGithub');
   const download = page => page.getByRole('button', { name: 'Replace with GitHub data', exact: true });
   const status = page => page.locator('#githubSyncState');
   const edit = async (page, text) => {
@@ -176,6 +176,60 @@ test.describe('two-direction GitHub sync', () => {
     expect(remote.state.tickets[0].remarks).toBe('Latest edit');
     await expect(upload(page)).toBeDisabled();
     await expect(download(page)).toBeDisabled();
+  });
+
+  test('status upload sends changes immediately and respects remote conflicts', async ({ page }) => {
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await page.locator('#managementTools').evaluate(element => { element.open = false; });
+    const action = page.locator('#syncGithubNow');
+    await expect(action).toBeHidden();
+    await edit(page, 'Immediate from status');
+    await expect(action).toBeVisible();
+    await expect(action).toBeEnabled();
+    await action.focus();
+    await edit(page, 'Latest status edit');
+    await action.focus();
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.writes).toHaveLength(1);
+    expect(remote.state.tickets[0].remarks).toBe('Latest status edit');
+    await expect(action).toBeHidden();
+    await page.clock.runFor(45000);
+    expect(remote.writes).toHaveLength(1);
+
+    await edit(page, 'Local conflict');
+    remote.state.tickets[0].remarks = 'Remote conflict';
+    remote.sha = 'status-conflict';
+    await action.click();
+    await expect(status(page)).toHaveText('Conflict');
+    await expect(action).toBeHidden();
+    expect(remote.writes).toHaveLength(1);
+    expect(remote.state.tickets[0].remarks).toBe('Remote conflict');
+    expect((await saved(page)).tickets[0].remarks).toBe('Local conflict');
+  });
+
+  test('status upload remains usable on mobile while the sync panel is closed', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    const { remote } = await boot(page, [ticket(1)], { github: true });
+    await connect(page);
+    await page.locator('#managementTools').evaluate(element => { element.open = false; });
+    await edit(page, 'Mobile manual upload');
+    const action = page.locator('#syncGithubNow');
+    const box = await action.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    let release;
+    remote.beforeRead = () => new Promise(resolve => { release = resolve; });
+    await action.click();
+    await expect.poll(() => !!release).toBe(true);
+    await expect(status(page)).toHaveText('Syncing');
+    await expect(action).toBeHidden();
+    remote.beforeRead = null;
+    release();
+    await expect(status(page)).toHaveText('Synced');
+    expect(remote.state.tickets[0].remarks).toBe('Mobile manual upload');
+    expect(remote.writes).toHaveLength(1);
   });
 
   test('continuous editing batches, manual upload is immediate, and clean or reverted data never repeats a write', async ({ page }) => {
