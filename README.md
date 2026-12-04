@@ -20,14 +20,15 @@ private `iswilliamwong/ww-jira-data` repository and backed up in each browser.
    **Upload to GitHub** uploads immediately without waiting for the next batch.
    Use **Backup JSON** for a separate backup.
 
-While connected, the sync panel shows two actions with download/upload icons.
+While connected, the sync panel shows **Upload to GitHub** first as the primary
+action, followed by **Download from GitHub**, each with its own tray icon.
 **Download from GitHub** loads remote data into this browser; it does not export a file.
 
-| Compared content | Download from GitHub | Upload to GitHub |
+| Compared content | Upload to GitHub | Download from GitHub |
 | --- | --- | --- |
 | Same | Dimmed | Dimmed |
-| Only browser changed | Download, with confirmation and recovery copy | Upload now (also automatic in 45-second batches) |
-| GitHub changed, or both changed independently | Download; unsynced browser edits require confirmation and recovery copy | Disabled to protect GitHub changes |
+| Only browser changed | Upload now (also automatic in 45-second batches) | Download, with confirmation and recovery copy |
+| GitHub changed, or both changed independently | Disabled to protect GitHub changes | Download; unsynced browser edits require confirmation and recovery copy |
 | Checking, offline, unknown, or invalid discussion drafts | Disabled; see status | Disabled; see status |
 
 The comparison includes tickets, discussions, owners, config, shared order and

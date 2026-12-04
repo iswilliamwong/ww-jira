@@ -546,17 +546,22 @@ test.describe('two-direction GitHub sync', () => {
   for (const width of [1400, 390, 320]) {
     test(width + 'px connected layout exposes just two direction buttons and keyboard-accessible options', async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: width <= 390 ? 844 : 1000 });
-      await boot(page, [ticket(1)], { github: true });
+      const { remote } = await boot(page, [ticket(1)], { github: true });
       await connect(page);
-      await expect(page.locator('#githubPanel button:visible')).toHaveText(['Download from GitHub', 'Upload to GitHub']);
+      await expect(page.locator('#githubPanel button:visible')).toHaveText(['Upload to GitHub', 'Download from GitHub']);
       for (const control of [download(page), upload(page)]) {
         await expect(control).toBeDisabled();
         await expect(control.locator('svg')).toHaveCount(1);
         await expect(control.locator('svg')).toHaveAttribute('aria-hidden', 'true');
       }
       await edit(page, 'Enable directions');
-      await page.locator('#githubPanel > summary').focus();
-      for (const control of [download(page), upload(page)]) {
+      const panelSummary = page.locator('#githubPanel > summary');
+      await panelSummary.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#githubPanel')).not.toHaveAttribute('open');
+      await page.keyboard.press('Enter');
+      await expect(upload(page)).toBeEnabled();
+      for (const control of [upload(page), download(page)]) {
         await expect(control.locator('svg')).toBeVisible();
         const rect = await control.boundingBox();
         expect(rect.x).toBeGreaterThanOrEqual(0);
@@ -566,6 +571,15 @@ test.describe('two-direction GitHub sync', () => {
         await page.keyboard.press('Tab');
         await expect(control).toBeFocused();
         expect(await control.evaluate(button => getComputedStyle(button).outlineStyle)).toBe('solid');
+      }
+      expect(remote.writes).toHaveLength(0);
+      const uploadRect = await upload(page).boundingBox();
+      const downloadRect = await download(page).boundingBox();
+      if (width === 1400) {
+        expect(uploadRect.x + uploadRect.width).toBeLessThanOrEqual(downloadRect.x);
+        expect(uploadRect.y).toBe(downloadRect.y);
+      } else {
+        expect(uploadRect.y + uploadRect.height).toBeLessThanOrEqual(downloadRect.y);
       }
       expect(await download(page).locator('path').getAttribute('d'))
         .not.toBe(await upload(page).locator('path').getAttribute('d'));
@@ -578,6 +592,8 @@ test.describe('two-direction GitHub sync', () => {
       await expect(page.locator('#resetBrowserData')).toBeHidden();
       for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme });
+        expect(await upload(page).evaluate(button => getComputedStyle(button).backgroundColor))
+          .not.toBe(await download(page).evaluate(button => getComputedStyle(button).backgroundColor));
         await page.locator('#githubPanel').screenshot({ path: testInfo.outputPath('sync-' + colorScheme + '.png') });
       }
       await page.locator('#githubDirections').evaluate(element => { element.style.zoom = '2'; });
@@ -592,6 +608,11 @@ test.describe('two-direction GitHub sync', () => {
       for (const control of [download(page), upload(page)]) {
         await expect(control).toBeDisabled();
         await expect(control.locator('svg')).toHaveCount(1);
+        expect(await control.evaluate(button => getComputedStyle(button).opacity)).toBe('0.5');
+      }
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await page.locator('#githubPanel').screenshot({ path: testInfo.outputPath('sync-disabled-' + colorScheme + '.png') });
       }
     });
   }
