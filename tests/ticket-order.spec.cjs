@@ -2260,6 +2260,67 @@ test.describe('discussion canvas', () => {
     expect((await topicRow(page, 'a').locator('.topic-color-menu > summary svg').boundingBox()).width).toBe(14);
   });
 
+  test('Canvas shortcuts is on-demand, accessible and local in normal and expanded views', async ({ page }) => {
+    const time = new Date('2026-06-01T12:00:00Z');
+    await page.clock.install({ time }); await page.clock.pauseAt(time);
+    const state = snapshot([], { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() });
+    const { remote, errors } = await boot(page, [], { github: true, state, remote: { state } });
+    await connect(page); await canvas(page);
+    const help = page.locator('#canvasShortcuts');
+    const summary = help.locator('summary'), content = help.locator('.canvas-shortcuts-content');
+    const before = await saved(page);
+    await expect(page.locator('#canvasHelp')).toHaveCount(0);
+    await expect(summary).toHaveAccessibleName('Canvas shortcuts');
+    await expect(content).toBeHidden();
+    const descriptions = await page.locator('#topicCanvasViewPanel [aria-describedby]').evaluateAll(nodes =>
+      nodes.map(node => ({ ids: node.getAttribute('aria-describedby').split(' '),
+        texts: node.getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id)?.textContent) })));
+    expect(descriptions.length).toBeGreaterThan(10);
+    for (const description of descriptions) {
+      expect(description.texts.every(text => typeof text === 'string' && text.length > 0 && text.length < 150)).toBe(true);
+      expect(description.ids).not.toContain('canvasHelp');
+    }
+    await expect(page.locator('[data-canvas-move="resize"]')).toHaveAttribute('aria-describedby', 'canvasResizeHelp');
+    await expect(arrowHit(page, 'a', 'c')).toHaveAttribute('aria-describedby', 'canvasArrowHelp');
+    await summary.focus(); await page.keyboard.press('Enter');
+    await expect(content).toBeVisible();
+    const height = await page.locator('#canvasViewport').evaluate(el => el.offsetHeight);
+    await page.keyboard.press('Escape');
+    await expect(content).toBeHidden(); await expect(summary).toBeFocused();
+    expect(await page.locator('#canvasViewport').evaluate(el => el.offsetHeight)).toBe(height);
+    await summary.click(); await summary.click(); await expect(content).toBeHidden();
+    await summary.click(); await card(page, 'a').getByRole('checkbox').check();
+    await expect(content).toBeHidden(); await expect(card(page, 'a').getByRole('checkbox')).toBeChecked();
+    await page.locator('#canvasExpand').click();
+    await summary.focus(); await page.keyboard.press('Space'); await page.keyboard.press('Escape');
+    await expect(content).toBeHidden(); await expect(summary).toBeFocused();
+    await expect(page.locator('#canvasExpand')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#canvasExpand')).toHaveAttribute('aria-pressed', 'false');
+    await summary.click(); await page.keyboard.press('Tab'); await expect(content).toBeHidden();
+    await page.clock.runFor(45000);
+    expect(await saved(page)).toEqual(before); expect(remote.writes).toHaveLength(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('Canvas shortcuts is touch accessible without narrow-screen overflow', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await boot(page, [], { state: { discussionTopics: [topic('a')] } }); await canvas(page);
+      const summary = page.locator('#canvasShortcuts > summary'), content = page.locator('.canvas-shortcuts-content');
+      for (const expanded of [false, true]) {
+        if (expanded) await page.locator('#canvasExpand').tap();
+        await summary.tap(); await expect(content).toBeVisible();
+        const box = await content.boundingBox(), button = await summary.boundingBox();
+        expect(button.width).toBeGreaterThanOrEqual(44); expect(button.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+        await summary.tap(); await expect(content).toBeHidden();
+      }
+    } finally { await context.close(); }
+  });
+
   test('canvas Actions stays anchored, dismisses without swallowing input, and hands off focus', async ({ page }) => {
     const { errors } = await boot(page, [], { state: { discussionTopics: [topic('a'), topic('b'), topic('c')], discussionCanvas: layout() } });
     await canvas(page);
@@ -3122,6 +3183,9 @@ test.describe('discussion canvas', () => {
         await card(page, 'b').getByRole('checkbox').check();
         await page.locator('#canvasExpand').click();
         await page.screenshot({ path: testInfo.outputPath('expanded-canvas-' + width + '-' + scheme + '.png'), fullPage: true });
+        await page.locator('#canvasShortcuts > summary').click();
+        await page.screenshot({ path: testInfo.outputPath('canvas-shortcuts-' + width + '-' + scheme + '.png') });
+        await page.keyboard.press('Escape');
         await card(page, 'a').locator('.topic-actions > summary').click();
         await page.screenshot({ path: testInfo.outputPath('canvas-actions-' + width + '-' + scheme + '.png') });
         await page.keyboard.press('Escape');

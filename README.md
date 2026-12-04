@@ -184,6 +184,11 @@ and offline HTML copies before sharing canvas data.
 
 ### Freeform canvas
 
+The toolbar's **Canvas shortcuts** icon opens a short, on-demand shortcut list.
+Press it again, click outside or press Escape to close; in expanded view,
+Escape closes the list before restoring the canvas. Full interaction details
+are below.
+
 Choose **List / Canvas** within Discussion. List retains its inline editors and
 reorder controls. Canvas shows bounded title/remarks previews; double-click a
 card's content or use its pencil icon to open the same full topic editor.
